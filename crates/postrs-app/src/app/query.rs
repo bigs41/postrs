@@ -200,7 +200,8 @@ mod tests {
 
     #[test]
     fn url_input_and_params_stay_in_sync() {
-        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let (mut app, _) =
+            PulseBenchApp::with_store(Store::open(":memory:").unwrap(), ":memory:".into());
         let _ = app.update(Message::NewRequest);
 
         let _ = app.update(Message::Path("/items?".into()));

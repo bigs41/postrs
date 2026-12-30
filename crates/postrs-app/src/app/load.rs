@@ -1,5 +1,10 @@
-use iced::widget::{canvas, progress_bar, text_input};
+use iced::alignment::Horizontal;
+use iced::widget::{progress_bar, scrollable, text_input};
 use iced::Padding;
+
+use chrono::Local;
+use postrs_http::TrafficLogEntry;
+use postrs_load::{LoadReport, StepStats, TimelinePoint};
 
 use super::*;
 use iced::widget::column;
@@ -849,145 +854,262 @@ impl PulseBenchApp {
     }
 
     fn view_report<'a>(&'a self, c: &'a LoadCase) -> El<'a> {
-        let config = row![
-            labeled(
-                "Virtual Users (VUs)",
-                field("150", &self.buffers.vus, Message::Vus)
-            ),
-            labeled(
-                "Test Duration",
-                field("60s", &self.buffers.duration, Message::Duration)
-            ),
-            labeled(
-                "Ramp-Up Period",
-                field("10s", &self.buffers.ramp, Message::Ramp)
-            ),
-        ]
-        .spacing(12);
+        let live = self
+            .running
+            .as_ref()
+            .filter(|run| run.case_id == c.id);
+        let report = self.reports.get(&c.name);
+        let header = self.report_header_card(c, live, report);
+        let tabs = report_subtabs(self.load_report_tab);
 
-        if let Some(run) = &self.running {
-            if run.case_id == c.id {
-                let elapsed = run.started.elapsed().as_secs_f32();
-                let (total, errors) = run.monitor.totals();
-                let rps = if elapsed > 0.0 {
-                    total as f32 / elapsed
-                } else {
-                    0.0
-                };
-                return column![
-                    row![
-                        kpi(
-                            "Requests",
-                            format_count(total),
-                            ON_SURFACE,
-                            "completed".into(),
-                            MUTED
-                        ),
-                        kpi(
-                            "Throughput",
-                            format!("{} req/s", format_count(rps as u64)),
-                            SECONDARY,
-                            "average".into(),
-                            MUTED
-                        ),
-                        kpi(
-                            "Errors",
-                            format_count(errors),
-                            PRIMARY,
-                            format!("{:.2}%", pct(errors, total)),
-                            MUTED
-                        ),
-                        kpi(
-                            "Elapsed",
-                            format!("{:.0}s", elapsed),
-                            ON_SURFACE,
-                            format!("of {}", format_duration(run.duration)),
-                            MUTED
-                        ),
-                    ]
-                    .spacing(12),
-                    container(
-                        column![
-                            config,
-                            hline(),
-                            strong(format!(
-                                "Running {} virtual users…",
-                                c.profile.virtual_users
-                            )),
-                            progress_bar(0.0..=run.duration.max(1) as f32, elapsed).height(8),
-                        ]
-                        .spacing(14)
-                    )
-                    .padding(16)
-                    .style(card()),
-                ]
-                .spacing(12)
-                .into();
-            }
-        }
-
-        let Some(r) = self.reports.get(&c.name) else {
-            return container(
+        let body: El<'a> = if let Some(run) = live {
+            self.report_body_live(run)
+        } else if let Some(r) = report {
+            self.report_body_saved(c, r)
+        } else {
+            container(
                 column![
-                    config,
+                    report_profile_fields(self),
                     hline(),
                     container(empty(
                         Ic::Activity,
                         "No report yet",
-                        "Adjust the profile above and run the load test to see throughput, latency and status codes.",
+                        "Run the load test to see live progress, charts, failures and per-endpoint breakdown.",
                     ))
-                    .height(260),
+                    .height(280),
                 ]
                 .spacing(14),
             )
             .padding(16)
             .style(card())
-            .into();
+            .into()
         };
 
+        column![header, tabs, body].spacing(12).into()
+    }
+
+    fn report_header_card<'a>(
+        &'a self,
+        c: &'a LoadCase,
+        live: Option<&Running>,
+        report: Option<&LoadReport>,
+    ) -> El<'a> {
+        let env = self.env_name();
+        let vus = c.profile.virtual_users;
+        let dur = format_duration(c.profile.duration_secs);
+        let ramp = format_duration(c.profile.ramp_up_secs);
+        let context = row![
+            nowrap(label(env).color(SECONDARY)),
+            mono("·").color(OUTLINE_STRONG),
+            mono(format!("{vus} VU")).color(ON_SURFACE),
+            mono("·").color(OUTLINE_STRONG),
+            mono(dur).color(ON_SURFACE),
+            mono("·").color(OUTLINE_STRONG),
+            mono(format!("Ramp {ramp}")).color(MUTED),
+            mono("·").color(OUTLINE_STRONG),
+            container(nowrap(label(&c.name).color(ON_SURFACE)))
+                .width(Length::Fill)
+                .clip(true),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        let (progress_label, progress_val, progress_max, chips) = if let Some(run) = live {
+            let elapsed = run.started.elapsed().as_secs_f32();
+            let max = run.duration.max(1) as f32;
+            let (total, errors) = run.monitor.totals();
+            let bytes = run.monitor.total_bytes();
+            let pct_done = (elapsed / max * 100.0).clamp(0.0, 100.0);
+            let label = format!(
+                "Progress: Running load test — {:.0}% complete ({:.0}s / {})",
+                pct_done,
+                elapsed,
+                format_duration(run.duration)
+            );
+            let chips = report_metric_chips(vus, total, errors, bytes, elapsed);
+            (label, elapsed, max, chips)
+        } else if let Some(r) = report {
+            let bytes_est = (r.total_requests as u64).saturating_mul(900);
+            let label = if r.passed_sla {
+                "Progress: Completed — report ready".into()
+            } else {
+                "Progress: Completed — review failures and SLA".into()
+            };
+            let chips = report_metric_chips(
+                vus,
+                r.total_requests,
+                r.total_errors,
+                bytes_est,
+                r.duration_secs as f32,
+            );
+            (label, r.duration_secs as f32, r.duration_secs.max(1.0) as f32, chips)
+        } else {
+            (
+                "Progress: Ready to run".into(),
+                0.0_f32,
+                1.0,
+                report_metric_chips(vus, 0, 0, 0, 0.0),
+            )
+        };
+
+        container(
+            column![
+                context,
+                row![container(nowrap(strong(progress_label).size(13)).width(Length::Fill)).clip(true)]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                progress_bar(0.0..=progress_max, progress_val).height(6),
+                chips,
+            ]
+            .spacing(10),
+        )
+        .padding([14, 16])
+        .width(Length::Fill)
+        .style(card())
+        .into()
+    }
+
+    fn report_body_live<'a>(&'a self, run: &'a Running) -> El<'a> {
+        let elapsed = run.started.elapsed().as_secs_f32();
+        let (total, errors) = run.monitor.totals();
+        let (avg, min, max) = run.monitor.latency_summary();
+        let rps = if elapsed > 0.0 {
+            total as f64 / f64::from(elapsed)
+        } else {
+            0.0
+        };
+        let timeline: Vec<TimelinePoint> = run
+            .monitor
+            .timeline_buckets(run.started_at)
+            .into_iter()
+            .map(|(second, rps, p95_ms)| TimelinePoint {
+                second,
+                rps,
+                p95_ms,
+            })
+            .collect();
+        let peak = timeline.iter().map(|p| p.rps).fold(0.0, f64::max);
+        let steps = live_step_stats(&run.monitor);
+        let log = run.monitor.recent(80);
+
+        self.report_tab_content(
+            total,
+            errors,
+            avg,
+            min as f64,
+            max as f64,
+            rps,
+            peak,
+            run.monitor.total_bytes(),
+            elapsed,
+            run.duration as f64,
+            run.vus,
+            &timeline,
+            &steps,
+            &log,
+            None,
+        )
+    }
+
+    fn report_body_saved<'a>(&'a self, c: &'a LoadCase, r: &'a LoadReport) -> El<'a> {
+        let peak = r.timeline.iter().map(|p| p.rps).fold(0.0, f64::max);
         let sla = if r.sla_p95_ms > 0 {
             r.sla_p95_ms
         } else {
             c.profile.sla_p95_ms
         };
-        let peak = r.timeline.iter().map(|p| p.rps).fold(0.0, f64::max);
-        let sla_ok = r.p95_ms <= sla as f64;
-        let kpis = row![
-            kpi(
-                "Throughput",
-                format!("{} req/s", format_count(r.throughput_rps.round() as u64)),
-                ON_SURFACE,
-                format!("Peak {}", format_count(peak as u64)),
-                SUCCESS
-            ),
-            kpi(
-                "p95 Latency",
-                format!("{:.1} ms", r.p95_ms),
-                SECONDARY,
-                format!("SLA < {sla}ms"),
-                if sla_ok { SUCCESS } else { PRIMARY }
-            ),
-            kpi(
-                "p99 Latency",
-                format!("{:.1} ms", r.p99_ms),
-                ON_SURFACE,
-                format!("Max {:.0} ms", r.max_ms),
-                MUTED
-            ),
-            kpi(
-                "Error Rate",
-                format!("{:.2}%", pct(r.total_errors, r.total_requests)),
-                PRIMARY,
-                format!(
-                    "{} / {}",
-                    format_count(r.total_errors),
-                    format_count(r.total_requests)
-                ),
-                MUTED
-            ),
-        ]
-        .spacing(12);
+        let avg = if r.total_requests > 0 {
+            (r.p50_ms + r.p95_ms) / 2.0
+        } else {
+            0.0
+        };
+        let steps: Vec<(String, StepStats)> = r.step_stats.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        self.report_tab_content(
+            r.total_requests,
+            r.total_errors,
+            avg,
+            r.p50_ms.min(r.max_ms),
+            r.max_ms,
+            r.throughput_rps,
+            peak,
+            r.total_requests.saturating_mul(900) as u64,
+            r.duration_secs as f32,
+            r.duration_secs,
+            c.profile.virtual_users,
+            &r.timeline,
+            &steps,
+            &[],
+            Some(sla),
+        )
+    }
 
+    fn report_tab_content<'a>(
+        &'a self,
+        total: u64,
+        errors: u64,
+        avg_ms: f64,
+        min_ms: f64,
+        max_ms: f64,
+        tps: f64,
+        peak_tps: f64,
+        bytes: u64,
+        elapsed_secs: f32,
+        duration_secs: f64,
+        vus: u32,
+        timeline: &[TimelinePoint],
+        steps: &[(String, StepStats)],
+        log: &[TrafficLogEntry],
+        sla_p95: Option<u64>,
+    ) -> El<'a> {
+        match self.load_report_tab {
+            LoadReportTab::Overview => self.report_overview(
+                total,
+                errors,
+                avg_ms,
+                min_ms,
+                max_ms,
+                tps,
+                peak_tps,
+                bytes,
+                elapsed_secs,
+                duration_secs,
+                timeline,
+                steps,
+                log,
+            ),
+            LoadReportTab::Failure => {
+                self.report_failures(total, errors, steps, log)
+            }
+            LoadReportTab::Charts => self.report_charts(
+                vus,
+                timeline,
+                tps,
+                avg_ms,
+                pct(errors, total),
+                sla_p95,
+            ),
+        }
+    }
+
+    fn report_overview<'a>(
+        &'a self,
+        total: u64,
+        errors: u64,
+        avg_ms: f64,
+        min_ms: f64,
+        max_ms: f64,
+        tps: f64,
+        peak_tps: f64,
+        bytes: u64,
+        elapsed_secs: f32,
+        duration_secs: f64,
+        timeline: &[TimelinePoint],
+        steps: &[(String, StepStats)],
+        log: &[TrafficLogEntry],
+    ) -> El<'a> {
+        let kpis = report_summary_cards(total, errors, avg_ms, min_ms, max_ms, tps, peak_tps, bytes, elapsed_secs);
+        let chart_h = 220.0;
+        let chart = report_timeline_chart(timeline, chart_h);
         let legend = row![
             dot(SECONDARY, 8),
             muted("Throughput (req/s)"),
@@ -995,146 +1117,171 @@ impl PulseBenchApp {
             dot(PRIMARY, 8),
             muted("p95 latency (ms)"),
             spacer(),
-            muted(format!("{:.1}s run", r.duration_secs)),
+            muted(format!("{duration_secs:.1}s window")),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
 
-        let chart: El<'a> = if r.timeline.is_empty() {
-            container(muted("No traffic was recorded."))
-                .center(Length::Fill)
-                .height(240)
-                .into()
-        } else {
-            canvas(chart::Timeline {
-                points: r.timeline.clone(),
-            })
-            .width(Length::Fill)
-            .height(240)
-            .into()
-        };
-
-        let left = container(column![config, hline(), legend, chart].spacing(14))
+        let main = container(
+            column![
+                report_profile_fields(self),
+                hline(),
+                legend,
+                chart
+            ]
+            .spacing(12),
+        )
             .padding(16)
-            .width(Length::FillPortion(7))
+            .width(Length::Fill)
             .style(card());
 
-        let mut pct_rows: Col<'a> = column![table_row(
-            container(row![
-                label("Percentile").color(MUTED),
-                spacer(),
-                label("Latency").color(MUTED)
-            ])
-            .padding([6, 12]),
-            SURFACE_LOW,
-        )];
-        for (n, v) in [
-            ("p50", r.p50_ms),
-            ("p95", r.p95_ms),
-            ("p99", r.p99_ms),
-            ("max", r.max_ms),
-        ] {
-            pct_rows = pct_rows.push(table_row(
-                container(row![mono(n), spacer(), mono(format!("{v:.1} ms"))]).padding([6, 12]),
-                SURFACE,
-            ));
+        let log_panel = if log.is_empty() {
+            None
+        } else {
+            Some(report_live_log(log))
+        };
+
+        let mut col: Col<'a> = column![kpis, main].spacing(12);
+        col = col.push(report_endpoints_table(steps, total));
+        if let Some(l) = log_panel {
+            col = col.push(l);
         }
+        col.into()
+    }
 
-        let mut statuses: Vec<_> = r.status_counts.iter().collect();
-        statuses.sort_by(|a, b| b.1.cmp(a.1));
-        let mut dist: Col<'a> = column![heading("HTTP Status Distribution")].spacing(8);
-        for (s, n) in statuses {
-            dist = dist.push(
-                container(
-                    row![
-                        status_badge(*s),
-                        spacer(),
-                        mono(format!(
-                            "{} ({:.2}%)",
-                            format_count(*n),
-                            pct(*n, r.total_requests)
-                        ))
-                    ]
-                    .align_y(Alignment::Center),
-                )
-                .padding(8)
-                .style(inset()),
-            );
-        }
-
-        let right = column![
-            container(
-                column![
-                    row![
-                        heading("Latency Percentiles"),
-                        spacer(),
-                        mono(format!("n = {}", format_count(r.total_requests))).color(MUTED)
-                    ]
-                    .align_y(Alignment::Center),
-                    table(pct_rows),
-                ]
-                .spacing(10)
-            )
-            .padding(12)
-            .style(card()),
-            container(dist)
-                .padding(12)
-                .width(Length::Fill)
-                .style(card()),
-        ]
-        .spacing(12)
-        .width(Length::FillPortion(5));
-
-        let mut steps: Vec<_> = r.step_stats.iter().collect();
-        steps.sort_by(|a, b| b.1.requests.cmp(&a.1.requests));
-        let mut step_rows: Col<'a> = column![table_row(
+    fn report_failures<'a>(
+        &'a self,
+        total: u64,
+        errors: u64,
+        steps: &[(String, StepStats)],
+        log: &[TrafficLogEntry],
+    ) -> El<'a> {
+        let mut rows: Col<'a> = column![table_row(
             container(table_head(vec![
-                ("Endpoint", Length::FillPortion(5)),
-                ("Requests", Length::FillPortion(1)),
-                ("Errors", Length::FillPortion(1)),
-                ("p95", Length::FillPortion(1)),
+                ("Method", Length::FillPortion(1)),
+                ("Endpoint / URL", Length::FillPortion(4)),
+                ("Status", Length::FillPortion(1)),
+                ("Latency", Length::FillPortion(1)),
+                ("Error", Length::FillPortion(2)),
             ]))
             .padding([6, 0]),
             SURFACE_LOW,
         )];
-        for (name, st) in steps {
-            let cell = |s: String, w: u16, fg: Color| {
-                container(nowrap(mono(s).color(fg)))
-                    .width(Length::FillPortion(w))
-                    .padding([0, 8])
-                    .clip(true)
-            };
-            step_rows = step_rows.push(table_row(
-                row![
-                    cell(name.clone(), 5, ON_SURFACE),
-                    cell(format_count(st.requests), 1, ON_SURFACE),
-                    cell(
-                        format_count(st.errors),
-                        1,
-                        if st.errors > 0 { PRIMARY } else { MUTED }
-                    ),
-                    cell(format!("{:.0} ms", st.p95_ms), 1, ON_SURFACE),
-                ]
-                .padding([6, 0]),
+
+        let mut count = 0_usize;
+        for e in log.iter().rev() {
+            if e.error.is_none() && e.status.unwrap_or(200) < 400 {
+                continue;
+            }
+            rows = rows.push(report_log_row(e));
+            count += 1;
+            if count >= 100 {
+                break;
+            }
+        }
+        if count == 0 {
+            for (name, st) in steps.iter().filter(|(_, s)| s.errors > 0) {
+                let (method, path) = split_endpoint_label(name);
+                rows = rows.push(table_row(
+                    row![
+                        method_cell(method),
+                        cell(path.to_string(), 4, ON_SURFACE),
+                        cell("—".into(), 1, PRIMARY),
+                        cell("—".into(), 1, MUTED),
+                        cell(
+                            format!("{} failures", format_count(st.errors)),
+                            2,
+                            PRIMARY,
+                        ),
+                    ]
+                    .padding([5, 0]),
+                    SURFACE,
+                ));
+            }
+        }
+        if count == 0 && errors == 0 {
+            rows = rows.push(table_row(
+                container(muted("No failures recorded for this run.")).padding(16),
                 SURFACE,
             ));
         }
 
-        let verdict = if r.passed_sla {
-            badge("SLA PASSED", SUCCESS_CONTAINER, ON_SUCCESS_CONTAINER)
-        } else {
-            badge("SLA FAILED", PRIMARY_CONTAINER, ON_PRIMARY_CONTAINER)
-        };
-
-        column![
-            kpis,
-            row![left, right].spacing(16),
-            row![heading("Per-endpoint"), verdict]
-                .spacing(10)
+        container(
+            column![
+                row![
+                    heading("Failures & errors"),
+                    spacer(),
+                    badge(
+                        format!("{:.2}% error rate", pct(errors, total)),
+                        if errors > 0 {
+                            PRIMARY_CONTAINER
+                        } else {
+                            SUCCESS_CONTAINER
+                        },
+                        if errors > 0 {
+                            ON_PRIMARY_CONTAINER
+                        } else {
+                            ON_SUCCESS_CONTAINER
+                        },
+                    ),
+                    badge(
+                        format!("{} failed", format_count(errors)),
+                        SURFACE_HIGH,
+                        ON_SURFACE,
+                    ),
+                ]
+                .spacing(8)
                 .align_y(Alignment::Center),
-            table(step_rows),
+                scrollable(table(rows)).height(Length::FillPortion(1)),
+            ]
+            .spacing(10)
+            .height(Length::Fill),
+        )
+        .padding(16)
+        .height(420)
+        .style(card())
+        .into()
+    }
+
+    fn report_charts<'a>(
+        &'a self,
+        vus: u32,
+        timeline: &[TimelinePoint],
+        tps: f64,
+        avg_ms: f64,
+        fail_pct: f64,
+        sla_p95: Option<u64>,
+    ) -> El<'a> {
+        let filters = row![
+            report_series_chip(format!("VU {vus}"), MUTED, true),
+            report_series_chip(
+                format!("Avg. resp. {:.0} ms", avg_ms),
+                SECONDARY,
+                true,
+            ),
+            report_series_chip(format!("TPS {:.1}", tps), SECONDARY, true),
+            report_series_chip(
+                format!("Failure {:.1}%", fail_pct),
+                PRIMARY,
+                fail_pct > 0.0,
+            ),
+            spacer(),
+            sla_p95.map(|ms| muted(format!("SLA p95 < {ms} ms"))).unwrap_or_else(|| muted("")),
         ]
-        .spacing(12)
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        container(
+            column![
+                report_profile_fields(self),
+                hline(),
+                filters,
+                report_timeline_chart(timeline, 320.0),
+            ]
+            .spacing(12),
+        )
+        .padding(16)
+        .style(card())
         .into()
     }
 
@@ -1263,6 +1410,447 @@ fn pct(n: u64, d: u64) -> f64 {
     } else {
         n as f64 * 100.0 / d as f64
     }
+}
+
+fn report_profile_fields(app: &PulseBenchApp) -> El<'_> {
+    row![
+        labeled(
+            "Virtual Users (VUs)",
+            field("150", &app.buffers.vus, Message::Vus),
+        ),
+        labeled(
+            "Test Duration",
+            field("60s", &app.buffers.duration, Message::Duration),
+        ),
+        labeled(
+            "Ramp-Up Period",
+            field("10s", &app.buffers.ramp, Message::Ramp),
+        ),
+    ]
+    .spacing(12)
+    .into()
+}
+
+fn report_subtabs(active: LoadReportTab) -> El<'static> {
+    let tab = |name: &'static str, t: LoadReportTab| {
+        let on = active == t;
+        button(nowrap(if on { strong(name) } else { label(name) }))
+            .padding([8, 14])
+            .style(btn(if on { Btn::Selected } else { Btn::Ghost }))
+            .on_press(Message::LoadReportTab(t))
+    };
+    row![
+        tab("Overview", LoadReportTab::Overview),
+        tab("Failure", LoadReportTab::Failure),
+        tab("Charts & Report", LoadReportTab::Charts),
+    ]
+    .spacing(4)
+    .into()
+}
+
+fn report_metric_chips(
+    vus: u32,
+    total: u64,
+    errors: u64,
+    bytes: u64,
+    elapsed_secs: f32,
+) -> El<'static> {
+    let ok = total.saturating_sub(errors);
+    let kb_per_req = if total > 0 {
+        bytes as f64 / total as f64 / 1024.0
+    } else {
+        0.0
+    };
+    let success_pct = if total > 0 {
+        ok as f64 * 100.0 / total as f64
+    } else {
+        100.0
+    };
+    let rps = if elapsed_secs > 0.0 {
+        total as f64 / f64::from(elapsed_secs)
+    } else {
+        0.0
+    };
+    let chip = |label: &'static str, value: String| -> El<'static> {
+        container(
+            row![nowrap(mono(label).color(MUTED)), nowrap(strong(value).size(12))]
+                .spacing(6),
+        )
+        .padding([5, 10])
+        .style(pill(SURFACE_CONTAINER, 6.0))
+        .into()
+    };
+    row![
+        chip("VU", vus.to_string()),
+        chip("Reqs", format_count(total)),
+        chip("OK", format_count(ok)),
+        chip("Data", format_bytes(bytes as usize)),
+        chip("Avg size", format!("{kb_per_req:.1} KB/req")),
+        chip("Success", format!("{success_pct:.1}%")),
+        chip("TPS", format!("{rps:.1}")),
+    ]
+    .spacing(6)
+    .wrap()
+    .into()
+}
+
+fn report_summary_cards(
+    total: u64,
+    errors: u64,
+    avg_ms: f64,
+    min_ms: f64,
+    max_ms: f64,
+    tps: f64,
+    peak_tps: f64,
+    bytes: u64,
+    elapsed_secs: f32,
+) -> El<'static> {
+    let fail_pct = pct(errors, total);
+    let ok_rate = 100.0 - fail_pct;
+    let bw = if elapsed_secs > 0.0 {
+        bytes as f64 / f64::from(elapsed_secs) / 1024.0
+    } else {
+        0.0
+    };
+    row![
+        container(
+            column![
+                label("Request summary").color(MUTED),
+                row![
+                    column![
+                        nowrap(
+                            text(format!("{fail_pct:.2}%"))
+                                .font(MONO_BOLD)
+                                .size(20)
+                                .color(PRIMARY),
+                        ),
+                        muted("Failure rate"),
+                        muted(format!("Failed: {}", format_count(errors))),
+                        muted(format!("Total: {}", format_count(total))),
+                    ]
+                    .spacing(4)
+                    .width(Length::FillPortion(1)),
+                    column![
+                        muted(format!("Success: {ok_rate:.2}%")),
+                        success_rate_bar(ok_rate),
+                        muted(format!("{:.0} ms avg latency", avg_ms)),
+                    ]
+                    .spacing(6)
+                    .width(Length::FillPortion(2)),
+                ]
+                .spacing(16)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(8),
+        )
+        .padding(12)
+        .width(Length::Fill)
+        .style(card()),
+        kpi(
+            "Response time",
+            format!("{avg_ms:.1} ms"),
+            SECONDARY,
+            format!("Min {:.0} · Max {:.0}", min_ms, max_ms),
+            MUTED,
+        ),
+        kpi(
+            "TPS",
+            format!("{tps:.1}"),
+            ON_SURFACE,
+            format!("Peak {:.1}", peak_tps),
+            SUCCESS,
+        ),
+        kpi(
+            "Traffic",
+            format!("{bw:.1} KB/s"),
+            ON_SURFACE,
+            format!("{} transferred", format_bytes(bytes as usize)),
+            MUTED,
+        ),
+    ]
+    .spacing(12)
+    .into()
+}
+
+fn success_rate_bar(ok_rate: f64) -> El<'static> {
+    let pct = ok_rate.clamp(0.0, 100.0) as f32;
+    let ok_portion = (pct * 10.0).round() as u16;
+    let fail_portion = 1000_u16.saturating_sub(ok_portion);
+    let track = SURFACE_CONTAINER;
+    let mut bar = row![].height(8);
+    if ok_portion > 0 {
+        bar = bar.push(
+            container(Space::new(Length::FillPortion(ok_portion), 8))
+                .height(8)
+                .style(fill(SUCCESS)),
+        );
+    }
+    if fail_portion > 0 {
+        bar = bar.push(
+            container(Space::new(Length::FillPortion(fail_portion), 8))
+                .height(8)
+                .style(fill(track)),
+        );
+    }
+    container(bar)
+        .width(Length::Fill)
+        .height(8)
+        .clip(true)
+        .style(inset())
+        .into()
+}
+
+fn y_axis_ticks(max: f64, color: Color, plot_h: f32) -> El<'static> {
+    let mut col: Col<'static> = column![]
+        .height(plot_h)
+        .width(38);
+    for i in (0..=4).rev() {
+        let v = max * i as f64 / 4.0;
+        col = col.push(
+            container(mono(format!("{v:.0}")).size(10).color(color))
+                .height(Length::FillPortion(1))
+                .width(Length::Fill)
+                .align_x(Horizontal::Right)
+                .center_y(Length::Fill),
+        );
+    }
+    col.into()
+}
+
+fn report_timeline_chart(timeline: &[TimelinePoint], height: f32) -> El<'static> {
+    if timeline.is_empty() {
+        return container(muted("Waiting for samples…"))
+            .center(Length::Fill)
+            .height(height)
+            .into();
+    }
+    let plot = chart::Timeline {
+        points: timeline.to_vec(),
+    };
+    let s = plot.scale();
+    let x_band = 18.0_f32;
+    let plot_h = (height - x_band).max(48.0);
+    let plot_canvas = chart::timeline_plot(&plot.points, plot_h);
+
+    row![
+        y_axis_ticks(s.max_rps, SECONDARY, plot_h),
+        column![
+            plot_canvas,
+            container(
+                row![
+                    mono(format!("{}s", s.first)).size(10).color(MUTED),
+                    spacer(),
+                    mono(format!("{}s", s.last)).size(10).color(MUTED),
+                ]
+                .align_y(Alignment::Center),
+            )
+            .height(x_band)
+            .width(Length::Fill),
+        ]
+        .width(Length::Fill),
+        y_axis_ticks(s.max_p95, PRIMARY, plot_h),
+    ]
+    .height(height)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn report_series_chip(label: String, color: Color, on: bool) -> El<'static> {
+    let bg = if on { SECONDARY_CONTAINER } else { SURFACE_CONTAINER };
+    let fg = if on { ON_SECONDARY_CONTAINER } else { MUTED };
+    container(
+        row![
+            dot(color, 8),
+            nowrap(mono(label).size(11).color(fg)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding([4, 10])
+    .style(pill(bg, 12.0))
+    .into()
+}
+
+fn split_endpoint_label(label: &str) -> (&str, &str) {
+    label.split_once(' ').unwrap_or(("API", label))
+}
+
+fn method_cell(method: &str) -> El<'static> {
+    let m = method.to_string();
+    container(nowrap(mono(m).size(11).color(method_color(method))))
+        .padding([2, 0])
+        .into()
+}
+
+fn cell(s: String, portion: u16, fg: Color) -> El<'static> {
+    container(nowrap(mono(s).color(fg)))
+        .width(Length::FillPortion(portion))
+        .padding([0, 6])
+        .clip(true)
+        .into()
+}
+
+fn report_log_row(e: &TrafficLogEntry) -> El<'static> {
+    let status = e
+        .status
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "ERR".into());
+    let status_fg = match e.status {
+        Some(s) if s < 400 => SUCCESS,
+        Some(_) => PRIMARY,
+        None => PRIMARY,
+    };
+    let err = e.error.as_deref().unwrap_or("HTTP error");
+    table_row(
+        row![
+            method_cell(&e.method),
+            cell(e.url.clone(), 4, ON_SURFACE),
+            cell(status, 1, status_fg),
+            cell(format!("{} ms", e.duration_ms), 1, MUTED),
+            cell(ellipsis(err, 48), 2, PRIMARY),
+        ]
+        .padding([5, 0]),
+        SURFACE,
+    )
+}
+
+fn live_step_stats(monitor: &postrs_http::TrafficMonitor) -> Vec<(String, StepStats)> {
+    use std::collections::HashMap;
+    let mut map: HashMap<String, (u64, u64, f64, f64, f64)> = HashMap::new();
+    for e in monitor.recent(500) {
+        let key = format!("{} {}", e.method, e.url);
+        let failed = e.error.is_some() || e.status.unwrap_or(0) >= 400;
+        let entry = map.entry(key).or_insert((0, 0, f64::MAX, 0.0, 0.0));
+        entry.0 += 1;
+        entry.1 += u64::from(failed);
+        let ms = e.duration_ms as f64;
+        entry.2 = entry.2.min(ms);
+        entry.3 = entry.3.max(ms);
+        entry.4 += ms;
+    }
+    let mut out: Vec<_> = map
+        .into_iter()
+        .map(|(name, (req, err, min, max, sum))| {
+            let avg = if req > 0 { sum / req as f64 } else { 0.0 };
+            (
+                name,
+                StepStats {
+                    requests: req,
+                    errors: err,
+                    avg_ms: avg,
+                    min_ms: if min == f64::MAX { 0.0 } else { min },
+                    max_ms: max,
+                    p95_ms: max,
+                },
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| b.1.requests.cmp(&a.1.requests));
+    out
+}
+
+fn report_endpoints_table(steps: &[(String, StepStats)], total: u64) -> El<'static> {
+    let mut step_rows: Col<'_> = column![table_row(
+        container(table_head(vec![
+            ("Method", Length::FillPortion(1)),
+            ("Test step / URL", Length::FillPortion(4)),
+            ("Samples", Length::FillPortion(1)),
+            ("Failed", Length::FillPortion(1)),
+            ("Fail %", Length::FillPortion(1)),
+            ("Avg (ms)", Length::FillPortion(1)),
+            ("Min", Length::FillPortion(1)),
+            ("Max", Length::FillPortion(1)),
+            ("p95", Length::FillPortion(1)),
+        ]))
+        .padding([6, 0]),
+        SURFACE_LOW,
+    )];
+    if steps.is_empty() {
+        step_rows = step_rows.push(table_row(
+            container(muted("No endpoint samples yet.")).padding(12),
+            SURFACE,
+        ));
+    }
+    for (name, st) in steps {
+        let (method, path) = split_endpoint_label(name);
+        let fail_pct = pct(st.errors, st.requests);
+        let fail_fg = if st.errors > 0 { PRIMARY } else { SUCCESS };
+        step_rows = step_rows.push(table_row(
+            row![
+                method_cell(method),
+                cell(ellipsis(path, 56), 4, ON_SURFACE),
+                cell(format_count(st.requests), 1, ON_SURFACE),
+                cell(format_count(st.errors), 1, if st.errors > 0 { PRIMARY } else { MUTED }),
+                cell(format!("{fail_pct:.1}%"), 1, fail_fg),
+                cell(format!("{:.0}", st.avg_ms), 1, ON_SURFACE),
+                cell(format!("{:.0}", st.min_ms), 1, MUTED),
+                cell(format!("{:.0}", st.max_ms), 1, MUTED),
+                cell(format!("{:.0}", st.p95_ms), 1, ON_SURFACE),
+            ]
+            .padding([5, 0]),
+            SURFACE,
+        ));
+    }
+    container(
+        column![
+            row![
+                heading("Performance by endpoint"),
+                spacer(),
+                muted(format!("{total} total samples")),
+            ]
+            .align_y(Alignment::Center),
+            scrollable(table(step_rows)).height(220),
+        ]
+        .spacing(8),
+    )
+    .padding(16)
+    .style(card())
+    .into()
+}
+
+fn report_live_log(log: &[TrafficLogEntry]) -> El<'static> {
+    let mut rows: Col<'_> = column![table_row(
+        container(table_head(vec![
+            ("Time", Length::FillPortion(1)),
+            ("Method", Length::FillPortion(1)),
+            ("URL", Length::FillPortion(3)),
+            ("Status", Length::FillPortion(1)),
+            ("ms", Length::FillPortion(1)),
+        ]))
+        .padding([6, 0]),
+        SURFACE_LOW,
+    )];
+    for e in log.iter().rev().take(40) {
+        let status = e
+            .status
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "ERR".into());
+        rows = rows.push(table_row(
+            row![
+                cell(
+                    e.at.with_timezone(&Local).format("%H:%M:%S").to_string(),
+                    1,
+                    MUTED,
+                ),
+                method_cell(&e.method),
+                cell(ellipsis(&e.url, 64), 3, ON_SURFACE),
+                cell(status, 1, ON_SURFACE),
+                cell(e.duration_ms.to_string(), 1, MUTED),
+            ]
+            .padding([4, 0]),
+            SURFACE,
+        ));
+    }
+    container(
+        column![
+            heading("Live request stream"),
+            scrollable(table(rows)).height(160),
+        ]
+        .spacing(8),
+    )
+    .padding(16)
+    .style(card())
+    .into()
 }
 
 fn kpi<'a>(name: &'static str, value: String, fg: Color, note: String, note_fg: Color) -> El<'a> {

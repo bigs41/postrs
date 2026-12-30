@@ -1131,8 +1131,8 @@ impl PulseBenchApp {
                     Message::History(H::Open(id)),
                 )
                 .item(Ic::Copy, "Copy URL", Message::Copy(e.url.clone()));
-                if let Some(r) = &e.response {
-                    m.item(Ic::Files, "Copy body", Message::Copy(r.body_text.clone()));
+                if let Some(r) = e.response() {
+                    m.item(Ic::Files, "Copy body", Message::Copy(r.body_text));
                 }
                 m.sep().danger(
                     Ic::Trash,
@@ -1601,7 +1601,8 @@ mod tests {
 
     #[test]
     fn context_actions_apply_and_close_menu() {
-        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let (mut app, _) =
+            PulseBenchApp::with_store(Store::open(":memory:").unwrap(), ":memory:".into());
         let id = app.workspace.requests[0].id;
         let n = app.workspace.requests.len();
         let _ = app.update(Message::OpenMenu(Target::Request(id)));
@@ -1677,7 +1678,8 @@ mod tests {
 
     #[test]
     fn pasting_curl_fills_open_request() {
-        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let (mut app, _) =
+            PulseBenchApp::with_store(Store::open(":memory:").unwrap(), ":memory:".into());
         let _ = app.update(Message::NewRequest);
         let id = app.active.unwrap();
         let n = app.workspace.requests.len();

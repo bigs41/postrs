@@ -533,7 +533,8 @@ mod tests {
 
     #[test]
     fn servers_are_separate_from_variables() {
-        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let (mut app, _) =
+            PulseBenchApp::with_store(Store::open(":memory:").unwrap(), ":memory:".into());
         assert!(app
             .env()
             .unwrap()
@@ -554,7 +555,8 @@ mod tests {
 
     #[test]
     fn settings_sections_open_separately() {
-        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let (mut app, _) =
+            PulseBenchApp::with_store(Store::open(":memory:").unwrap(), ":memory:".into());
         let _ = app.update(Message::ManageServers);
         assert!(app.mode == AppMode::Settings);
         assert_eq!(app.section, SettingsSection::Servers);

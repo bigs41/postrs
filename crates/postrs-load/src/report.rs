@@ -34,6 +34,9 @@ pub struct TimelinePoint {
 pub struct StepStats {
     pub requests: u64,
     pub errors: u64,
+    pub avg_ms: f64,
+    pub min_ms: f64,
+    pub max_ms: f64,
     pub p95_ms: f64,
 }
 

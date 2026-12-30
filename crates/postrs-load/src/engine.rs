@@ -229,6 +229,9 @@ impl LoadEngine {
                     StepStats {
                         requests: *requests,
                         errors: *errors,
+                        avg_ms: h.mean(),
+                        min_ms: h.min() as f64,
+                        max_ms: h.max() as f64,
                         p95_ms: h.value_at_quantile(0.95) as f64,
                     },
                 )

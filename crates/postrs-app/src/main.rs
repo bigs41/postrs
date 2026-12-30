@@ -32,7 +32,7 @@ fn main() -> iced::Result {
             .subscription(PulseBenchApp::subscription)
             .theme(PulseBenchApp::theme)
             .default_font(theme::BODY)
-            .antialiasing(true)
+            .antialiasing(false)
             .window(settings)
             .centered()
             .font(iced_fonts::BOOTSTRAP_FONT_BYTES);

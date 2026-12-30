@@ -8,6 +8,7 @@ mod query;
 mod settings;
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -40,6 +41,7 @@ use crate::ui::*;
 use context::{context, Target};
 
 const RESPONSE_LIMIT: usize = 100_000;
+const EDITOR_LOAD_LIMIT: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppMode {
@@ -74,6 +76,14 @@ pub enum LoadPanel {
     Report,
     Cicd,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoadReportTab {
+    #[default]
+    Overview,
+    Failure,
+    Charts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +225,7 @@ pub enum Message {
     CaseName(String),
     DeleteCase,
     LoadPanel(LoadPanel),
+    LoadReportTab(LoadReportTab),
     Preset(ProfilePreset),
     Vus(String),
     Duration(String),
@@ -274,6 +285,7 @@ pub enum Message {
     WindowResized,
     Maximized(bool),
     History(history::Msg),
+    Noop,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -296,7 +308,9 @@ struct Running {
     cancel: CancellationToken,
     monitor: Arc<TrafficMonitor>,
     started: Instant,
+    started_at: chrono::DateTime<chrono::Utc>,
     duration: u64,
+    vus: u32,
 }
 
 #[derive(Default)]
@@ -316,6 +330,7 @@ pub struct PulseBenchApp {
     mode: AppMode,
     workspace: Workspace,
     store: Store,
+    db_path: PathBuf,
     env_index: usize,
     dirty: bool,
     modal: Option<Modal>,
@@ -340,6 +355,7 @@ pub struct PulseBenchApp {
     scratch_ed: text_editor::Content,
     curl_ed: text_editor::Content,
     response_ed: text_editor::Content,
+    response_cache: Option<(Uuid, ResponseView, usize, u64)>,
 
     client: HttpClient,
     cache: ResponseCache,
@@ -351,6 +367,7 @@ pub struct PulseBenchApp {
     case_filter: String,
     collapsed_cases: HashSet<String>,
     load_panel: LoadPanel,
+    load_report_tab: LoadReportTab,
     selected_step: Option<usize>,
     add_steps: bool,
     add_picker: Option<StepTemplate>,
@@ -396,6 +413,23 @@ fn editor_text(c: &text_editor::Content) -> String {
 
 fn content(s: &str) -> text_editor::Content {
     text_editor::Content::with_text(s)
+}
+
+fn content_capped(s: &str) -> text_editor::Content {
+    let mut end = s.len().min(EDITOR_LOAD_LIMIT);
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    content(&s[..end])
+}
+
+fn body_key(body: &str) -> (usize, u64) {
+    use std::hash::{Hash, Hasher};
+    let len = body.len();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    body.as_bytes()[..len.min(4096)].hash(&mut h);
+    len.hash(&mut h);
+    (len, h.finish())
 }
 
 fn parse_duration(s: &str) -> Option<u64> {
@@ -538,10 +572,12 @@ fn shortcut(event: iced::Event, _: iced::event::Status, _: iced::window::Id) -> 
 
 impl PulseBenchApp {
     pub fn new() -> (Self, Task<Message>) {
-        Self::with_store(Store::open_default().expect("open store"))
+        let path = Store::default_path();
+        let store = Store::open(&path).expect("open store");
+        Self::with_store(store, path)
     }
 
-    fn with_store(store: Store) -> (Self, Task<Message>) {
+    fn with_store(store: Store, db_path: PathBuf) -> (Self, Task<Message>) {
         let workspace = store
             .list_workspaces()
             .ok()
@@ -581,6 +617,7 @@ impl PulseBenchApp {
             scratch_ed: content(""),
             curl_ed: content(""),
             response_ed: content(""),
+            response_cache: None,
             client,
             cache,
             queue: RequestQueue::new(config.max_concurrent),
@@ -590,6 +627,7 @@ impl PulseBenchApp {
             case_filter: String::new(),
             collapsed_cases: HashSet::new(),
             load_panel: LoadPanel::Steps,
+            load_report_tab: LoadReportTab::Overview,
             selected_step: None,
             add_steps: false,
             add_picker: None,
@@ -606,6 +644,7 @@ impl PulseBenchApp {
             maximized: false,
             title_press: None,
             store,
+            db_path,
             workspace,
         };
         app.load_workspace_state();
@@ -764,8 +803,12 @@ impl PulseBenchApp {
         if !self.tabs.contains(&id) {
             self.tabs.push(id);
         }
+        let changed = self.active != Some(id);
         self.active = Some(id);
-        self.sync_editors();
+        if changed {
+            self.response_cache = None;
+            self.sync_editors();
+        }
     }
 
     fn close_tab(&mut self, id: Uuid) {
@@ -793,10 +836,10 @@ impl PulseBenchApp {
             .req()
             .map(|r| {
                 (
-                    content(&r.body.content),
-                    content(&r.pre_request_script),
-                    content(&r.post_response_script),
-                    content(&r.response_schema),
+                    content_capped(&r.body.content),
+                    content_capped(&r.pre_request_script),
+                    content_capped(&r.post_response_script),
+                    content_capped(&r.response_schema),
                 )
             })
             .unwrap_or_else(|| (content(""), content(""), content(""), content("")));
@@ -808,23 +851,40 @@ impl PulseBenchApp {
     }
 
     fn sync_response(&mut self) {
-        let text = match self.active.and_then(|id| self.outcomes.get(&id)) {
+        let Some(id) = self.active else {
+            self.response_cache = None;
+            self.response_ed = content("");
+            self.sync_diff();
+            return;
+        };
+        let view = self.response_view;
+        let text = match self.outcomes.get(&id) {
             Some(Outcome::Done(r)) => {
                 let body = &r.body_text;
+                let key = body_key(body);
+                if self.response_cache == Some((id, view, key.0, key.1)) {
+                    self.sync_diff();
+                    return;
+                }
                 let mut end = body.len().min(RESPONSE_LIMIT);
                 while !body.is_char_boundary(end) {
                     end -= 1;
                 }
                 let slice = &body[..end];
-                if self.response_view == ResponseView::Raw || end < body.len() {
+                let text = if view == ResponseView::Raw || end < body.len() {
                     slice.to_string()
                 } else {
                     pretty_json(slice)
-                }
+                };
+                self.response_cache = Some((id, view, key.0, key.1));
+                text
             }
-            _ => String::new(),
+            _ => {
+                self.response_cache = None;
+                String::new()
+            }
         };
-        self.response_ed = content(&text);
+        self.response_ed = content_capped(&text);
         self.sync_diff();
     }
 
@@ -1483,11 +1543,13 @@ impl PulseBenchApp {
                     }
                     Err(e) => Outcome::Failed(e),
                 };
-                self.record_history(id, &outcome);
+                let persist = self.record_history(id, &outcome);
                 self.outcomes.insert(id, outcome);
                 if self.active == Some(id) {
+                    self.response_cache = None;
                     self.sync_response();
                 }
+                return persist;
             }
             Message::ResponseView(v) => {
                 self.response_view = v;
@@ -1587,6 +1649,7 @@ impl PulseBenchApp {
                 }
             }
             Message::LoadPanel(p) => self.load_panel = p,
+            Message::LoadReportTab(t) => self.load_report_tab = t,
             Message::Preset(p) => {
                 if let Some(c) = self.case_mut() {
                     c.profile = p.defaults();
@@ -1923,8 +1986,11 @@ impl PulseBenchApp {
                     cancel: cancel.clone(),
                     monitor: engine.monitor.clone(),
                     started: Instant::now(),
+                    started_at: chrono::Utc::now(),
                     duration: case.profile.duration_secs,
+                    vus: case.profile.virtual_users,
                 });
+                self.load_report_tab = LoadReportTab::Overview;
                 if let Some(c) = self.cases.get_mut(self.case_index) {
                     c.status_label = "RUN".into();
                 }
@@ -1948,6 +2014,7 @@ impl PulseBenchApp {
             Message::Tick => {}
             Message::LoadFinished(id, report) => {
                 self.running = None;
+                self.load_report_tab = LoadReportTab::Overview;
                 let name = self
                     .cases
                     .iter_mut()
@@ -2128,6 +2195,7 @@ impl PulseBenchApp {
             }
             Message::Maximized(m) => self.maximized = m,
             Message::History(m) => return self.update_history(m),
+            Message::Noop => {}
         }
         Task::none()
     }

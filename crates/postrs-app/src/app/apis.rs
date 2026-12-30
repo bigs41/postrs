@@ -326,23 +326,38 @@ impl PulseBenchApp {
             .style(select(SURFACE_LOW, method_color(r.method.as_str()), true));
 
         let absolute = r.path.starts_with("http://") || r.path.starts_with("https://");
-        let mut url: Rw<'_> = row![].spacing(8).align_y(Alignment::Center);
+        let path_input = text_input("/path or full URL", &self.url_input(r))
+            .id("url-input")
+            .on_input(Message::Path)
+            .on_paste(Message::PasteUrl)
+            .on_submit(Message::Send)
+            .font(MONO)
+            .size(13)
+            .padding([4, 2])
+            .width(Length::Fill)
+            .style(bare_input(ON_SURFACE));
+
+        let mut url: Rw<'_> = row![]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .width(Length::Fill);
         if !absolute {
-            url = url.push(self.base_picker(&r.base_url_key, Message::BaseUrl));
+            url = url.push(
+                container(self.base_picker(&r.base_url_key, Message::BaseUrl))
+                    .width(Length::FillPortion(2))
+                    .clip(true),
+            );
         }
         url = url
             .push(
-                text_input("/path or full URL", &self.url_input(r))
-                    .id("url-input")
-                    .on_input(Message::Path)
-                    .on_paste(Message::PasteUrl)
-                    .on_submit(Message::Send)
-                    .font(MONO)
-                    .size(13)
-                    .padding([4, 2])
-                    .style(bare_input(ON_SURFACE)),
+                container(path_input)
+                    .width(Length::FillPortion(if absolute { 1 } else { 3 }))
+                    .clip(true),
             )
-            .push(nowrap(mono("http/1.1").color(MUTED)));
+            .push(
+                container(nowrap(mono("http/1.1").color(MUTED)))
+                    .clip(true),
+            );
 
         let send = if pending {
             action(
@@ -362,6 +377,7 @@ impl PulseBenchApp {
                     container(url)
                         .padding([4, 8])
                         .width(Length::Fill)
+                        .clip(true)
                         .style(card()),
                     Target::Url,
                 ),

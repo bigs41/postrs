@@ -1,8 +1,11 @@
+use std::cell::RefCell;
+use std::path::Path;
+
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use iced::widget::column;
 use iced::Padding;
 use postrs_formats::{line_diff, DiffLine, LineDiff, LineKind};
-use postrs_store::HistoryRecord;
+use postrs_store::{HistoryRecord, Store};
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -35,7 +38,7 @@ fn msg(m: Msg) -> Message {
     Message::History(m)
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Snapshot {
     request: ApiRequest,
     response: Option<ExecutedRequest>,
@@ -50,19 +53,63 @@ pub(super) struct Entry {
     pub status: u16,
     pub duration_ms: u64,
     pub at: DateTime<Local>,
-    pub request: Option<ApiRequest>,
-    pub response: Option<ExecutedRequest>,
-    pub error: Option<String>,
+    snapshot_json: String,
+    snap: RefCell<Option<Snapshot>>,
 }
 
 impl Entry {
+    fn ensure_snap(&self) {
+        let mut slot = self.snap.borrow_mut();
+        if slot.is_some() || self.snapshot_json.is_empty() {
+            return;
+        }
+        if let Ok(s) = serde_json::from_str::<Snapshot>(&self.snapshot_json) {
+            *slot = Some(s);
+        }
+    }
+
+    pub(super) fn request(&self) -> Option<ApiRequest> {
+        self.ensure_snap();
+        self.snap
+            .borrow()
+            .as_ref()
+            .map(|s| s.request.clone())
+    }
+
+    pub(super) fn response(&self) -> Option<ExecutedRequest> {
+        self.ensure_snap();
+        self.snap
+            .borrow()
+            .as_ref()
+            .and_then(|s| s.response.clone())
+    }
+
+    pub(super) fn error(&self) -> Option<String> {
+        self.ensure_snap();
+        self.snap.borrow().as_ref().and_then(|s| s.error.clone())
+    }
+
+    pub(super) fn has_response(&self) -> bool {
+        self.ensure_snap();
+        if let Some(s) = self.snap.borrow().as_ref() {
+            return s.response.is_some();
+        }
+        !self.snapshot_json.is_empty()
+    }
+
     fn from_record(r: HistoryRecord) -> Self {
-        let snap = serde_json::from_str::<Snapshot>(&r.snapshot_json).ok();
-        let (request, response, error) = match snap {
-            Some(s) => (Some(s.request), s.response, s.error),
-            None => (
-                None,
-                Some(ExecutedRequest {
+        let method = HttpMethod::from_str(&r.method);
+        let at = r.created_at.with_timezone(&Local);
+        let snap = if r.snapshot_json.is_empty() {
+            Some(Snapshot {
+                request: {
+                    let mut req = ApiRequest::new("History");
+                    req.id = r.request_id;
+                    req.method = method;
+                    req.path = r.url.clone();
+                    req
+                },
+                response: Some(ExecutedRequest {
                     url: r.url.clone(),
                     status: r.status,
                     headers: Vec::new(),
@@ -73,20 +120,44 @@ impl Entry {
                     test_results: Vec::new(),
                     script_logs: Vec::new(),
                 }),
-                None,
-            ),
+                error: None,
+            })
+        } else {
+            None
         };
         Entry {
             id: r.id,
             request_id: r.request_id,
-            method: HttpMethod::from_str(&r.method),
+            method,
             url: r.url,
             status: r.status,
             duration_ms: r.duration_ms,
-            at: r.created_at.with_timezone(&Local),
-            request,
-            response,
-            error,
+            at,
+            snapshot_json: r.snapshot_json,
+            snap: RefCell::new(snap),
+        }
+    }
+
+    fn from_send(
+        id: Uuid,
+        request_id: Uuid,
+        method: HttpMethod,
+        url: String,
+        status: u16,
+        duration_ms: u64,
+        at: DateTime<Local>,
+        snap: Snapshot,
+    ) -> Self {
+        Entry {
+            id,
+            request_id,
+            method,
+            url,
+            status,
+            duration_ms,
+            at,
+            snapshot_json: String::new(),
+            snap: RefCell::new(Some(snap)),
         }
     }
 
@@ -165,6 +236,11 @@ fn tag<'a>(s: impl Into<String>, bg: Color, fg: Color) -> El<'a> {
         .into()
 }
 
+fn ephemeral_db(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|p| p == ":memory:" || p.contains("mode=memory"))
+}
+
 fn diff_text(body: &str) -> String {
     let mut end = body.len().min(RESPONSE_LIMIT);
     while !body.is_char_boundary(end) {
@@ -194,9 +270,9 @@ impl PulseBenchApp {
         self.history.shown.remove(&req.id);
     }
 
-    pub(super) fn record_history(&mut self, id: Uuid, outcome: &Outcome) {
+    pub(super) fn record_history(&mut self, id: Uuid, outcome: &Outcome) -> Task<Message> {
         let Some((request, started)) = self.history.inflight.remove(&id) else {
-            return;
+            return Task::none();
         };
         let (response, error, url, status, duration_ms) = match outcome {
             Outcome::Done(r) => {
@@ -218,49 +294,82 @@ impl PulseBenchApp {
                 0,
                 started.elapsed().as_millis() as u64,
             ),
-            Outcome::Pending(..) => return,
+            Outcome::Pending(..) => return Task::none(),
         };
         let snap = Snapshot {
             request,
             response,
             error,
         };
-        let record = HistoryRecord {
-            id: Uuid::new_v4(),
-            request_id: id,
-            method: snap.request.method.as_str().into(),
-            url,
-            status,
-            duration_ms,
-            response_snippet: snap
-                .response
-                .as_ref()
-                .map(|r| r.body_text.chars().take(500).collect())
-                .unwrap_or_default(),
-            snapshot_json: serde_json::to_string(&snap).unwrap_or_default(),
-            created_at: Utc::now(),
-        };
-        let _ = self
-            .store
-            .insert_history(self.workspace.id, &record, HISTORY_LIMIT);
-        self.history.shown.insert(id, record.id);
+        let record_id = Uuid::new_v4();
+        let created_at = Utc::now();
+        let snippet: String = snap
+            .response
+            .as_ref()
+            .map(|r| r.body_text.chars().take(500).collect())
+            .unwrap_or_default();
+        let method = snap.request.method;
+        let entry_url = url.clone();
+        self.history.shown.insert(id, record_id);
         self.history.compare.remove(&id);
         self.history.entries.insert(
             0,
-            Entry {
-                id: record.id,
-                request_id: id,
-                method: snap.request.method,
-                url: record.url,
+            Entry::from_send(
+                record_id,
+                id,
+                method,
+                entry_url,
                 status,
                 duration_ms,
-                at: record.created_at.with_timezone(&Local),
-                request: Some(snap.request),
-                response: snap.response,
-                error: snap.error,
-            },
+                created_at.with_timezone(&Local),
+                snap.clone(),
+            ),
         );
         self.history.entries.truncate(HISTORY_LIMIT);
+
+        let workspace_id = self.workspace.id;
+        let record = HistoryRecord {
+            id: record_id,
+            request_id: id,
+            method: method.as_str().into(),
+            url: url.clone(),
+            status,
+            duration_ms,
+            response_snippet: snippet.clone(),
+            snapshot_json: String::new(),
+            created_at,
+        };
+        if ephemeral_db(&self.db_path) {
+            let mut record = record;
+            record.snapshot_json = serde_json::to_string(&snap).unwrap_or_default();
+            let _ = self
+                .store
+                .insert_history(workspace_id, &record, HISTORY_LIMIT);
+            return Task::none();
+        }
+
+        let db_path = self.db_path.clone();
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let mut record = record;
+                    record.snapshot_json =
+                        serde_json::to_string(&snap).unwrap_or_default();
+                    Store::open(&db_path)
+                        .and_then(|store| store.insert_history(workspace_id, &record, HISTORY_LIMIT))
+                        .map_err(|e| e.to_string())
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
+            },
+            |result| {
+                if let Err(e) = result {
+                    tracing::warn!("history persist failed: {e}");
+                }
+                Message::Noop
+            },
+        )
     }
 
     pub(super) fn forget_history(&mut self) {
@@ -279,7 +388,7 @@ impl PulseBenchApp {
             .history
             .entries
             .iter()
-            .filter(|e| e.request_id == request && e.response.is_some())
+            .filter(|e| e.request_id == request && e.has_response())
             .take(TEMP_LIMIT)
             .collect();
         if let Some(c) = self.current_entry(request) {
@@ -292,7 +401,7 @@ impl PulseBenchApp {
 
     fn current_entry(&self, request: Uuid) -> Option<&Entry> {
         let shown = self.history.shown.get(&request)?;
-        self.history_entry(*shown).filter(|e| e.response.is_some())
+        self.history_entry(*shown).filter(|e| e.has_response())
     }
 
     fn compare_entry(&self, request: Uuid) -> Option<&Entry> {
@@ -330,7 +439,7 @@ impl PulseBenchApp {
         }
         let body = |id| {
             self.history_entry(id)
-                .and_then(|e| e.response.as_ref())
+                .and_then(|e| e.response())
                 .map(|r| diff_text(&r.body_text))
                 .unwrap_or_default()
         };
@@ -347,15 +456,22 @@ impl PulseBenchApp {
                     return Task::none();
                 };
                 let rid = e.request_id;
-                let outcome = match (&e.response, &e.error) {
-                    (Some(r), _) => Outcome::Done(Box::new(r.clone())),
-                    (None, err) => Outcome::Failed(err.clone().unwrap_or_default()),
+                let method = e.method;
+                let url = e.url.clone();
+                let path = e.path().to_string();
+                let response = e.response();
+                let error = e.error();
+                let request = e.request();
+                let outcome = match (response, error) {
+                    (Some(r), _) => Outcome::Done(Box::new(r)),
+                    (None, Some(err)) => Outcome::Failed(err),
+                    _ => Outcome::Failed("History entry has no response".into()),
                 };
                 if self.by_id(rid).is_none() {
-                    let mut r = e.request.clone().unwrap_or_else(|| {
-                        let mut r = ApiRequest::new(e.path().to_string());
-                        r.method = e.method;
-                        r.path = e.url.clone();
+                    let mut r = request.unwrap_or_else(|| {
+                        let mut r = ApiRequest::new(path);
+                        r.method = method;
+                        r.path = url;
                         r
                     });
                     r.id = rid;
@@ -758,7 +874,7 @@ impl PulseBenchApp {
         let mut col: Col<'a> = column![].height(Length::Fill);
         if split {
             let title = |name: &str, e: &Entry| -> El<'a> {
-                let size = e.response.as_ref().map(|r| r.size_bytes).unwrap_or(0);
+                let size = e.response().map(|r| r.size_bytes).unwrap_or(0);
                 container(
                     row![
                         nowrap(strong(format!("{name} ({})", e.when())).color(MUTED)),
@@ -854,7 +970,8 @@ mod tests {
 
     #[test]
     fn history_feeds_response_diff() {
-        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let (mut app, _) =
+            PulseBenchApp::with_store(Store::open(":memory:").unwrap(), ":memory:".into());
         let id = app.active.unwrap();
         send(&mut app, "{\"a\":1}");
         let _ = app.update(Message::ResponseView(ResponseView::Diff));

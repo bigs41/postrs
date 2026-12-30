@@ -195,6 +195,7 @@ pub async fn execute_request(
                 url: url.clone(),
                 status: Some(status),
                 duration_ms,
+                bytes: bytes.len(),
                 error: None,
                 at: chrono::Utc::now(),
             });
@@ -246,6 +247,7 @@ pub async fn execute_request(
                 url: url.clone(),
                 status: None,
                 duration_ms,
+                bytes: 0,
                 error: Some(e.to_string()),
                 at: chrono::Utc::now(),
             });
