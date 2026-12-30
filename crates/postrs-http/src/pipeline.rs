@@ -116,8 +116,12 @@ pub async fn execute_request(
             .map(|(k, v)| format!("{}={}", urlencoding_encode(k), urlencoding_encode(v)))
             .collect::<Vec<_>>()
             .join("&");
+        let frag = url
+            .find('#')
+            .map(|i| url.split_off(i))
+            .unwrap_or_default();
         let sep = if url.contains('?') { '&' } else { '?' };
-        url = format!("{url}{sep}{qs}");
+        url = format!("{url}{sep}{qs}{frag}");
     }
 
     let method_str = request.method.as_str();

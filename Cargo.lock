@@ -3797,7 +3797,6 @@ name = "postrs-formats"
 version = "0.1.0"
 dependencies = [
  "postrs-core",
- "regex",
  "serde",
  "serde_json",
  "serde_yaml",

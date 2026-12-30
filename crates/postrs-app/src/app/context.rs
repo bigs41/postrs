@@ -155,8 +155,9 @@ pub(super) fn request_url(r: &ApiRequest, ctx: &TemplateContext) -> String {
             .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
             .collect::<Vec<_>>()
             .join("&");
+        let frag = url.find('#').map(|i| url.split_off(i)).unwrap_or_default();
         let sep = if url.contains('?') { '&' } else { '?' };
-        url = format!("{url}{sep}{qs}");
+        url = format!("{url}{sep}{qs}{frag}");
     }
     url
 }
@@ -463,9 +464,8 @@ impl PulseBenchApp {
             }
             Action::PastedUrl(Some(s)) => {
                 let s = s.trim();
-                if s.starts_with("curl ") {
-                    self.curl_ed = content(s);
-                    return self.update(Message::ImportCurl);
+                if is_curl(s) {
+                    return self.paste_curl(s);
                 }
                 if !s.is_empty() {
                     return self.update(Message::Path(s.lines().next().unwrap_or(s).into()));
@@ -743,7 +743,7 @@ impl PulseBenchApp {
                         !r.path.is_empty(),
                         Ic::Files,
                         "Copy path",
-                        Message::Copy(r.path.clone()),
+                        Message::Copy(self.url_input(r)),
                     )
                     .item(Ic::Clipboard, "Paste URL or cURL", act(Action::PasteUrl))
                     .item(Ic::Terminal, "Copy as cURL", act(Action::CopyCurl(r.id)))
@@ -1672,5 +1672,34 @@ mod tests {
         let back = parse_curl(&curl).unwrap();
         assert_eq!(back.method, HttpMethod::POST);
         assert_eq!(back.path, "/v1/items");
+        assert_eq!(back.body.content, r#"{"ok":true}"#);
+    }
+
+    #[test]
+    fn pasting_curl_fills_open_request() {
+        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let _ = app.update(Message::NewRequest);
+        let id = app.active.unwrap();
+        let n = app.workspace.requests.len();
+
+        let _ = app.update(Message::PasteUrl("/v1/items".into()));
+        assert_eq!(app.req().unwrap().path, "/v1/items");
+
+        let cmd = "curl -X POST 'https://paste.test/v2?x=1' \\\n  -H 'X-A: b' \\\n  -d '{\"a\":1}'";
+        let _ = app.update(Message::PastedUrl(
+            id,
+            "/v1/itemscurl ...".into(),
+            Some(cmd.into()),
+        ));
+        let r = app.req().unwrap();
+        assert_eq!(app.workspace.requests.len(), n);
+        assert_eq!(r.id, id);
+        assert_eq!(r.method, HttpMethod::POST);
+        assert_eq!(app.url_input(r), "/v2?x=1");
+        assert_eq!(r.headers[0].key, "X-A");
+        assert_eq!(editor_text(&app.body_ed).trim(), r#"{"a":1}"#);
+
+        let _ = app.update(Message::PastedUrl(id, "/curl".into(), Some("curl".into())));
+        assert_eq!(app.req().unwrap().path, "/curl");
     }
 }

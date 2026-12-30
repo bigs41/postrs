@@ -3,7 +3,7 @@ mod openapi;
 mod postman;
 mod versioning;
 
-pub use curl::parse_curl;
+pub use curl::{curl_url, is_curl, parse_curl};
 pub use openapi::{import_openapi_json, import_openapi_yaml};
 pub use postman::import_postman_v2;
 pub use versioning::{diff_snapshots, line_diff, snapshot_request, DiffLine, DiffRow, LineDiff, LineKind};

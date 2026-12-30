@@ -4,6 +4,7 @@ mod chrome;
 mod context;
 mod history;
 mod load;
+mod query;
 mod settings;
 
 use std::collections::{HashMap, HashSet};
@@ -20,7 +21,7 @@ use postrs_core::{
     ApiFolder, ApiRequest, AuthType, BodyKind, Environment, HeaderEntry, HttpMethod, ParamEntry,
     Server, TemplateContext, Variable, Workspace,
 };
-use postrs_formats::{export_workspace_json, parse_curl};
+use postrs_formats::{curl_url, export_workspace_json, is_curl, parse_curl};
 use postrs_http::{
     execute_request, ExecutedRequest, HttpClient, HttpPipelineConfig, RequestQueue, ResponseCache,
     TrafficMonitor,
@@ -79,6 +80,7 @@ pub enum LoadPanel {
 pub enum SettingsSection {
     General,
     Environments,
+    Servers,
     Proxy,
     Cache,
 }
@@ -147,6 +149,7 @@ pub enum Message {
     Mode(AppMode),
     Env(usize),
     ManageEnv,
+    ManageServers,
     Exit(iced::window::Id),
     Save,
     Copy(String),
@@ -176,6 +179,8 @@ pub enum Message {
     Method(HttpMethod),
     BaseUrl(String),
     Path(String),
+    PasteUrl(String),
+    PastedUrl(Uuid, String, Option<String>),
     KvAdd(bool),
     KvEdit(bool, usize, KvField, String),
     KvToggle(bool, usize, bool),
@@ -320,6 +325,7 @@ pub struct PulseBenchApp {
 
     tabs: Vec<Uuid>,
     active: Option<Uuid>,
+    url_draft: Option<query::UrlDraft>,
     panel: RequestPanel,
     filter: String,
     collapsed: HashSet<Uuid>,
@@ -561,6 +567,7 @@ impl PulseBenchApp {
             buffers: Buffers::default(),
             tabs: Vec::new(),
             active: None,
+            url_draft: None,
             panel: RequestPanel::Headers,
             filter: String::new(),
             collapsed: HashSet::new(),
@@ -776,6 +783,12 @@ impl PulseBenchApp {
     }
 
     fn sync_editors(&mut self) {
+        self.url_draft = None;
+        if let Some(id) = self.active {
+            if let Some(r) = self.workspace.requests.iter_mut().find(|r| r.id == id) {
+                query::migrate_inline(r);
+            }
+        }
         let (b, pre, post, schema) = self
             .req()
             .map(|r| {
@@ -1060,7 +1073,62 @@ impl PulseBenchApp {
                     description,
                 })
                 .collect();
+            self.url_draft = None;
         }
+    }
+
+    /// Builds a request from a cURL command, binding it to a matching or new server.
+    fn curl_request(&mut self, raw: &str) -> Result<(ApiRequest, String), String> {
+        let url = curl_url(raw)
+            .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+            .ok_or("No http(s) URL found in the cURL command")?;
+        let mut r = parse_curl(raw).map_err(|e| e.to_string())?;
+        let after_scheme = url.find("://").map(|i| i + 3).unwrap_or(0);
+        let host_end = url[after_scheme..]
+            .find(['/', '?', '#'])
+            .map(|i| i + after_scheme)
+            .unwrap_or(url.len());
+        let origin = url[..host_end].to_string();
+        let host = url[after_scheme..host_end].to_string();
+        r.name = format!("cURL {host}");
+        let existing = base_urls(&self.workspace, self.env())
+            .into_iter()
+            .find(|c| c.label.trim_end_matches('/') == origin);
+        match existing {
+            Some(c) => r.base_url_key = c.value,
+            None => {
+                if let Some(env) = self.env().map(|e| e.id) {
+                    let mut server = Server::new(host.clone());
+                    server.set_url(env, origin);
+                    r.base_url_key = server.key.clone();
+                    self.add_server(server);
+                }
+            }
+        }
+        Ok((r, host))
+    }
+
+    /// Fills the open request from a cURL command pasted into the URL input.
+    fn paste_curl(&mut self, raw: &str) -> Task<Message> {
+        let (c, host) = match self.curl_request(raw) {
+            Ok(v) => v,
+            Err(e) => return self.fail(e),
+        };
+        let Some(r) = self.req_mut() else {
+            return Task::none();
+        };
+        if r.name.trim().is_empty() || r.name == "New Request" {
+            r.name = c.name;
+        }
+        r.method = c.method;
+        r.path = c.path;
+        r.base_url_key = c.base_url_key;
+        r.params = c.params;
+        r.headers = c.headers;
+        r.body = c.body;
+        r.auth = c.auth;
+        self.sync_editors();
+        self.notify(format!("Imported cURL for {host}"))
     }
 
     // ---------- update ----------
@@ -1116,6 +1184,10 @@ impl PulseBenchApp {
             Message::ManageEnv => {
                 self.mode = AppMode::Settings;
                 return self.update(Message::Section(SettingsSection::Environments));
+            }
+            Message::ManageServers => {
+                self.mode = AppMode::Settings;
+                return self.update(Message::Section(SettingsSection::Servers));
             }
             Message::Save => return self.save("Workspace saved"),
             Message::Copy(s) => {
@@ -1266,8 +1338,30 @@ impl PulseBenchApp {
             }
             Message::Path(p) => {
                 if let Some(r) = self.req_mut() {
-                    r.path = p;
+                    query::apply_url(r, &p);
+                    let draft = query::UrlDraft::new(r, p);
+                    self.url_draft = Some(draft);
                 }
+            }
+            Message::PasteUrl(text) => {
+                let Some(id) = self.active else {
+                    return Task::none();
+                };
+                if !text.to_ascii_lowercase().contains("curl") {
+                    return self.update(Message::Path(text));
+                }
+                // The input strips newlines, so parse the original clipboard text.
+                return iced::clipboard::read()
+                    .map(move |clip| Message::PastedUrl(id, text.clone(), clip));
+            }
+            Message::PastedUrl(id, text, clip) => {
+                if self.active != Some(id) {
+                    return Task::none();
+                }
+                return match clip {
+                    Some(c) if is_curl(&c) => self.paste_curl(&c),
+                    _ => self.update(Message::Path(text)),
+                };
             }
             Message::KvAdd(h) => self.edit_kv(h, |l| {
                 l.push((true, String::new(), String::new(), String::new()))
@@ -1429,40 +1523,9 @@ impl PulseBenchApp {
             }
 
             Message::ImportCurl => {
-                let raw = editor_text(&self.curl_ed)
-                    .replace("\r\n", "\n")
-                    .replace("^\n", " ");
-                let Some(start) = raw.find("http://").or_else(|| raw.find("https://")) else {
-                    return self.fail("No http(s) URL found in the cURL command");
-                };
-                let url: String = raw[start..]
-                    .chars()
-                    .take_while(|c| !c.is_whitespace() && *c != '\'' && *c != '"')
-                    .collect();
-                match parse_curl(&raw) {
-                    Ok(mut r) => {
-                        let after_scheme = url.find("://").map(|i| i + 3).unwrap_or(0);
-                        let host_end = url[after_scheme..]
-                            .find(['/', '?'])
-                            .map(|i| i + after_scheme)
-                            .unwrap_or(url.len());
-                        let origin = url[..host_end].to_string();
-                        let host = url[after_scheme..host_end].to_string();
-                        r.name = format!("cURL {host}");
-                        let existing = base_urls(&self.workspace, self.env())
-                            .into_iter()
-                            .find(|c| c.label.trim_end_matches('/') == origin);
-                        match existing {
-                            Some(c) => r.base_url_key = c.value,
-                            None => {
-                                if let Some(env) = self.env().map(|e| e.id) {
-                                    let mut server = Server::new(host.clone());
-                                    server.set_url(env, origin);
-                                    r.base_url_key = server.key.clone();
-                                    self.add_server(server);
-                                }
-                            }
-                        }
+                let raw = editor_text(&self.curl_ed);
+                match self.curl_request(&raw) {
+                    Ok((r, host)) => {
                         let id = r.id;
                         self.workspace.requests.push(r);
                         self.dirty = true;
@@ -1471,7 +1534,7 @@ impl PulseBenchApp {
                         self.select(id);
                         return self.notify(format!("Imported cURL for {host}"));
                     }
-                    Err(e) => return self.fail(e.to_string()),
+                    Err(e) => return self.fail(e),
                 }
             }
             Message::ImportFile(k) => return self.import_file(k),
@@ -1902,15 +1965,9 @@ impl PulseBenchApp {
 
             Message::Section(s) => {
                 self.section = s;
-                let y = match s {
-                    SettingsSection::General => 0.0,
-                    SettingsSection::Environments => 410.0,
-                    SettingsSection::Proxy => 1e6,
-                    SettingsSection::Cache => 1e6,
-                };
                 return scrollable::scroll_to(
                     scrollable::Id::new("settings"),
-                    scrollable::AbsoluteOffset { x: 0.0, y },
+                    scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
                 );
             }
             Message::WorkspaceName(n) => {
@@ -2173,7 +2230,7 @@ impl PulseBenchApp {
     fn base_picker(&self, key: &str, on: fn(String) -> Message) -> El<'_> {
         let opts = base_urls(&self.workspace, self.env());
         if opts.is_empty() {
-            return compact(None, "Set BASE_URL", Btn::Segment, Message::ManageEnv).into();
+            return compact(None, "Set BASE_URL", Btn::Segment, Message::ManageServers).into();
         }
         let sel = selected_base(&self.workspace, &opts, key);
         pick(opts, sel, move |c: Choice<String>| on(c.value))

@@ -332,9 +332,10 @@ impl PulseBenchApp {
         }
         url = url
             .push(
-                text_input("/path or full URL", &r.path)
+                text_input("/path or full URL", &self.url_input(r))
                     .id("url-input")
                     .on_input(Message::Path)
+                    .on_paste(Message::PasteUrl)
                     .on_submit(Message::Send)
                     .font(MONO)
                     .size(13)

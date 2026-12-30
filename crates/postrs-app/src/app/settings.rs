@@ -11,6 +11,7 @@ impl PulseBenchApp {
         for (ic, name, s) in [
             (Ic::Sliders, "General & Request", SettingsSection::General),
             (Ic::Globe, "Environments", SettingsSection::Environments),
+            (Ic::Server, "Servers", SettingsSection::Servers),
             (Ic::ShieldLock, "Proxy & SSL", SettingsSection::Proxy),
             (Ic::Trash, "Workspace Cache", SettingsSection::Cache),
         ] {
@@ -60,18 +61,18 @@ impl PulseBenchApp {
         .spacing(16)
         .align_y(Alignment::Center);
 
+        let section = match self.section {
+            SettingsSection::General => self.settings_general(),
+            SettingsSection::Environments => self.settings_envs(),
+            SettingsSection::Servers => self.settings_servers(),
+            SettingsSection::Proxy => self.settings_proxy(),
+            SettingsSection::Cache => self.settings_danger(),
+        };
         let main = vscroll(
-            column![
-                header,
-                self.settings_general(),
-                self.settings_envs(),
-                self.settings_servers(),
-                self.settings_proxy(),
-                self.settings_danger(),
-            ]
-            .spacing(16)
-            .padding(24)
-            .max_width(1200),
+            column![header, section]
+                .spacing(16)
+                .padding(24)
+                .max_width(1200),
         )
         .id(scrollable::Id::new("settings"))
         .height(Length::Fill);
@@ -144,7 +145,7 @@ impl PulseBenchApp {
         )
     }
 
-    fn settings_envs(&self) -> El<'_> {
+    fn env_tabs(&self) -> Rw<'_> {
         let mut tabs: Rw<'_> = row![].spacing(6);
         for (i, e) in self.workspace.environments.iter().enumerate() {
             let tab = compact(
@@ -159,7 +160,11 @@ impl PulseBenchApp {
             );
             tabs = tabs.push(context(tab, Target::Env(i)));
         }
-        tabs = tabs.push(compact(
+        tabs
+    }
+
+    fn settings_envs(&self) -> El<'_> {
+        let tabs = self.env_tabs().push(compact(
             Some(Ic::PlusLg),
             "Add",
             Btn::Outline,
@@ -396,14 +401,20 @@ impl PulseBenchApp {
 
     fn settings_servers(&self) -> El<'_> {
         let Some(env) = self.env() else {
-            return Space::new(0, 0).into();
+            return panel(
+                "Server (Base URL)",
+                "",
+                muted("Add an environment first to set a Base URL."),
+            );
         };
         let default = self.workspace.default_server().map(|s| s.key.as_str());
+        let default_w = Length::Fixed(72.0);
         let name_w = Length::FillPortion(2);
         let url_w = Length::FillPortion(3);
 
         let mut rows: Col<'_> = column![table_row(
             container(table_head(vec![
+                ("Default", default_w),
                 ("Server Name", name_w),
                 ("Base URL", url_w)
             ]))
@@ -412,30 +423,31 @@ impl PulseBenchApp {
         )];
         for (i, s) in self.workspace.servers.iter().enumerate() {
             let is_default = default == Some(s.key.as_str());
-            let input = text_input("Server name", &s.name)
-                .on_input(move |v| srv(ServerMsg::Name(i, v)))
-                .font(BODY)
-                .size(13)
-                .padding([6, 8])
-                .style(bare_input(ON_SURFACE));
-            let mut name: Rw<'_> = row![].spacing(4).align_y(Alignment::Center);
-            if is_default {
-                let w = (s.name.chars().count() as f32 * 6.6 + 18.0).clamp(60.0, 220.0);
-                name = name
-                    .push(input.width(w))
-                    .push(badge("Default", SECONDARY_CONTAINER, SECONDARY))
-                    .push(spacer());
-            } else {
-                name = name.push(input.width(Length::Fill));
-            }
-            name = name.push(
+            let name = row![
+                text_input("Server name", &s.name)
+                    .on_input(move |v| srv(ServerMsg::Name(i, v)))
+                    .font(BODY)
+                    .size(13)
+                    .padding([6, 8])
+                    .width(Length::Fill)
+                    .style(bare_input(ON_SURFACE)),
                 button(icon(Ic::ThreeDots, 13))
                     .padding([4, 8])
                     .style(btn(Btn::Ghost))
                     .on_press(Message::OpenMenu(Target::Server(i))),
-            );
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center);
             let line = table_row(
                 row![
+                    tip(
+                        radio_(is_default, default_w, srv(ServerMsg::Default(i))),
+                        if is_default {
+                            "Default server"
+                        } else {
+                            "Set as default server"
+                        },
+                    ),
                     name.width(name_w),
                     text_input("https://api.example.com", s.url(env.id))
                         .on_input(move |v| srv(ServerMsg::Url(i, v)))
@@ -480,6 +492,7 @@ impl PulseBenchApp {
                 .spacing(10)
                 .align_y(Alignment::Center),
                 hline(),
+                self.env_tabs().wrap(),
                 table(rows),
                 muted("Each server keeps its own Base URL for every environment. Switch environments above to edit their URLs."),
             ]
@@ -537,5 +550,24 @@ mod tests {
         assert_eq!(sel.label, "https://new.test");
         let _ = app.update(srv(ServerMsg::Delete(i)));
         assert_eq!(app.ctx().vars["BASE_URL"], "https://api.pulsebench.dev");
+    }
+
+    #[test]
+    fn settings_sections_open_separately() {
+        let (mut app, _) = PulseBenchApp::with_store(Store::open(":memory:").unwrap());
+        let _ = app.update(Message::ManageServers);
+        assert!(app.mode == AppMode::Settings);
+        assert_eq!(app.section, SettingsSection::Servers);
+        for s in [
+            SettingsSection::General,
+            SettingsSection::Environments,
+            SettingsSection::Servers,
+            SettingsSection::Proxy,
+            SettingsSection::Cache,
+        ] {
+            let _ = app.update(Message::Section(s));
+            assert_eq!(app.section, s);
+            let _ = app.view_settings();
+        }
     }
 }

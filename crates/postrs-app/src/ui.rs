@@ -1,8 +1,8 @@
 use iced::widget::text::{IntoFragment, Wrapping};
 use iced::widget::{
-    button, checkbox, column, container, horizontal_space, pick_list, row, scrollable, text,
-    text_editor, text_input, toggler, tooltip, Button, Column, Row, Scrollable, Space, Text,
-    TextInput,
+    button, checkbox, column, container, horizontal_space, mouse_area, pick_list, radio, row,
+    scrollable, text, text_editor, text_input, toggler, tooltip, Button, Column, Row, Scrollable,
+    Space, Text, TextInput,
 };
 use iced::{Alignment, Color, Element, Length, Padding};
 use iced_fonts::{Bootstrap, BOOTSTRAP_FONT};
@@ -301,6 +301,21 @@ pub fn checkbox_<'a>(on: bool, f: impl Fn(bool) -> Message + 'a) -> El<'a> {
     )
     .center_x(40)
     .into()
+}
+
+pub fn radio_<'a>(on: bool, width: Length, msg: Message) -> El<'a> {
+    let dot = radio("", true, Some(on), {
+        let msg = msg.clone();
+        move |_| msg
+    })
+    .size(14)
+    .spacing(0)
+    .text_size(1)
+    .style(radio_style);
+    mouse_area(container(dot).center_x(width).padding([6, 0]))
+        .on_press(msg)
+        .interaction(iced::mouse::Interaction::Pointer)
+        .into()
 }
 
 pub fn vscroll<'a>(content: impl Into<El<'a>>) -> Scrollable<'a, Message> {

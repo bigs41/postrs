@@ -1,7 +1,7 @@
 use iced::font::Weight;
 use iced::widget::{
-    button, checkbox, container, overlay::menu, pick_list, scrollable, text_editor, text_input,
-    toggler,
+    button, checkbox, container, overlay::menu, pick_list, radio, scrollable, text_editor,
+    text_input, toggler,
 };
 use iced::{border, color, Color, Font, Theme};
 
@@ -298,6 +298,29 @@ pub fn check(_: &Theme, status: checkbox::Status) -> checkbox::Style {
         border: border::rounded(3)
             .width(1)
             .color(if on { PRIMARY } else { OUTLINE_STRONG }),
+        text_color: Some(ON_SURFACE),
+    }
+}
+
+pub fn radio_style(_: &Theme, status: radio::Status) -> radio::Style {
+    let (on, hovered) = match status {
+        radio::Status::Active { is_selected } => (is_selected, false),
+        radio::Status::Hovered { is_selected } => (is_selected, true),
+    };
+    radio::Style {
+        background: if hovered {
+            SECONDARY_CONTAINER
+        } else {
+            SURFACE
+        }
+        .into(),
+        dot_color: SECONDARY,
+        border_width: 1.5,
+        border_color: if on || hovered {
+            SECONDARY
+        } else {
+            OUTLINE_STRONG
+        },
         text_color: Some(ON_SURFACE),
     }
 }
