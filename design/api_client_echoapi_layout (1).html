@@ -1,0 +1,561 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>API Client (EchoAPI Layout) — PulseBench</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#4338CA',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#B91C1C',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#FEE2E2',
+        'light-on-primary-container': '#7F1D1D',
+        'light-secondary': '#4338CA',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0E7FF',
+        'light-on-secondary-container': '#312E81',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'light-background': '#FFFFFF',
+        'light-on-background': '#0F172A',
+        'light-surface': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#F1F5F9',
+        'light-surface-container-high': '#E2E8F0',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#94A3B8',
+        'light-outline-variant': '#E2E8F0',
+        'dark-primary': '#FCA5A5',
+        'dark-on-primary': '#7F1D1D',
+        'dark-primary-container': '#991B1B',
+        'dark-on-primary-container': '#FEE2E2',
+        'dark-secondary': '#A5B4FC',
+        'dark-on-secondary': '#1E1B4B',
+        'dark-secondary-container': '#3730A3',
+        'dark-on-secondary-container': '#E0E7FF',
+        'dark-error': '#FCA5A5',
+        'dark-on-error': '#7F1D1D',
+        'dark-error-container': '#991B1B',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0B0F19',
+        'dark-on-background': '#F8FAFC',
+        'dark-surface': '#0B0F19',
+        'dark-surface-container-lowest': '#060911',
+        'dark-surface-container-low': '#111827',
+        'dark-surface-container': '#1E293B',
+        'dark-surface-container-high': '#334155',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#64748B',
+        'dark-outline-variant': '#1E293B',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'headline': ['"Manrope"', 'sans-serif'],
+        'body': ['"IBM Plex Sans"', 'sans-serif'],
+        'label': ['"IBM Plex Sans"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'panel-switch': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-switch': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'panel-switch': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Workspace Shell -->
+    <header class="border-b border-light-outline-variant bg-light-surface px-page-margin py-gutter-sm flex items-center justify-between gap-gutter-lg">
+      <div class="flex items-center gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded bg-light-primary text-light-on-primary">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">bolt</span>
+          </span>
+          <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface tracking-tight">PulseBench</span>
+        </div>
+
+        <span class="h-4 w-px bg-light-outline-variant" aria-hidden="true"></span>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Workspace:</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface bg-light-surface-container px-gutter-sm py-gutter-xs rounded-sm border border-light-outline-variant">auth-webhooks-v2</span>
+        </div>
+      </div>
+
+      <!-- Global Environment & Actions -->
+      <div class="flex items-center gap-gutter-sm">
+        <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant">
+          <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="Environment online" class="inline-block w-2 h-2 rounded-full bg-success"></span>
+          <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Prod US-East</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- EchoAPI-Style Workspace: Left-Side Mode Rail + APIs Sidebar + Main Tabbed Workbench -->
+    <div class="flex-1 flex flex-col lg:flex-row">
+
+      <!-- Left-Side Navigation Rail -->
+      <nav aria-label="Workspace mode" class="lg:w-20 shrink-0 border-b lg:border-b-0 lg:border-r border-light-outline-variant bg-light-surface-container-low px-gutter-sm py-gutter-md flex lg:flex-col items-center gap-gutter-sm">
+        <a href="ApiClientEchoStyle.html" aria-current="page" class="w-full flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-sm rounded bg-light-surface text-light-primary border border-light-outline-variant">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">api</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-center">APIs</span>
+        </a>
+        <a href="../load-test-runner/LoadTestRunner.html" class="w-full flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-sm rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">speed</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-center">Load Test</span>
+        </a>
+        <a href="../settings/Settings.html" class="w-full flex flex-col items-center justify-center gap-gutter-xs px-gutter-xs py-gutter-sm rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-center">Settings</span>
+        </a>
+      </nav>
+
+      <!-- APIs Sidebar + Main Tabbed Workbench -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12">
+
+      <!-- Left APIs Directory & Scratch Pad Sidebar (3 cols) -->
+      <aside aria-label="APIs Directory" class="lg:col-span-3 border-r border-light-outline-variant bg-light-surface-container-low flex flex-col justify-between">
+        <div class="flex flex-col gap-gutter-md p-gutter-md">
+          <!-- Sidebar Top Search + Add -->
+          <div class="flex items-center gap-gutter-xs">
+            <div class="relative flex-1 flex items-center">
+              <span aria-hidden="true" class="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute left-2.5">search</span>
+              <input id="api-filter" type="search" placeholder="Filter APIs..." aria-label="Filter APIs" class="w-full pl-8 pr-gutter-sm py-gutter-xs rounded bg-light-surface text-light-on-surface font-body text-body-sm border border-light-outline-variant focus:border-light-secondary focus:ring-1 focus:ring-light-secondary">
+            </div>
+            <button type="button" title="New Request" aria-label="New Request" class="inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+            </button>
+          </div>
+
+          <!-- Directory Tree -->
+          <div class="flex flex-col gap-gutter-sm">
+            <!-- Folder 1: Webhooks v1 -->
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between px-gutter-xs py-gutter-xs text-light-on-surface">
+                <span class="inline-flex items-center gap-gutter-xs font-body text-label-md">
+                  <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">folder_open</span>
+                  <span data-design-text-token="label-md">Webhooks v1</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">3</span>
+              </div>
+
+              <button type="button" data-endpoint="POST|https://api.pulsebench.dev/v1/webhooks/dispatch|Dispatch Event" class="sidebar-api-item flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded bg-light-surface border border-light-outline-variant text-left">
+                <span class="font-mono text-mono-sm font-bold text-light-primary w-10">POST</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Dispatch Event</span>
+              </button>
+
+              <button type="button" data-endpoint="GET|https://api.pulsebench.dev/v1/webhooks/deliveries|List Deliveries" class="sidebar-api-item flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface text-left">
+                <span class="font-mono text-mono-sm font-bold text-success w-10">GET</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">List Deliveries</span>
+              </button>
+
+              <button type="button" data-endpoint="DELETE|https://api.pulsebench.dev/v1/webhooks/wh_92f8a1c0|Revoke Webhook" class="sidebar-api-item flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface text-left">
+                <span class="font-mono text-mono-sm font-bold text-warning w-10">DEL</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Revoke Webhook</span>
+              </button>
+            </div>
+
+            <!-- Folder 2: OAuth & Tokens -->
+            <div class="flex flex-col gap-gutter-xs pt-gutter-xs">
+              <div class="flex items-center justify-between px-gutter-xs py-gutter-xs text-light-on-surface">
+                <span class="inline-flex items-center gap-gutter-xs font-body text-label-md">
+                  <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">folder_open</span>
+                  <span data-design-text-token="label-md">OAuth &amp; Tokens</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2</span>
+              </div>
+
+              <button type="button" data-endpoint="POST|https://api.pulsebench.dev/oauth/token|Issue Access Token" class="sidebar-api-item flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface text-left">
+                <span class="font-mono text-mono-sm font-bold text-light-primary w-10">POST</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Issue Access Token</span>
+              </button>
+
+              <button type="button" data-endpoint="POST|https://api.pulsebench.dev/oauth/introspect|Introspect Token" class="sidebar-api-item flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded hover:bg-light-surface text-left">
+                <span class="font-mono text-mono-sm font-bold text-light-primary w-10">POST</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Introspect Token</span>
+              </button>
+            </div>
+
+            <!-- EchoAPI Scratch Pad -->
+            <div class="flex flex-col gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant">
+              <div class="flex items-center justify-between px-gutter-xs py-gutter-xs">
+                <span class="inline-flex items-center gap-gutter-xs font-body text-label-md text-light-secondary">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">edit_note</span>
+                  <span data-design-text-token="label-md">Scratch Pad</span>
+                </span>
+                <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">Local</span>
+              </div>
+              <textarea aria-label="Scratch Pad notes" rows="3" class="w-full p-gutter-sm rounded bg-light-surface text-light-on-surface font-mono text-mono-sm border border-light-outline-variant focus:border-light-secondary focus:ring-1 focus:ring-light-secondary">Auth token expires in 3600s. Use {{PB_API_TOKEN}} in header.</textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sidebar Footer Utility -->
+        <div class="p-gutter-md border-t border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface text-light-on-surface font-body text-label-sm border border-light-outline-variant hover:bg-light-surface-container">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">terminal</span>
+            <span data-design-text-token="label-sm">Import cURL</span>
+          </button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface text-light-on-surface font-body text-label-sm border border-light-outline-variant hover:bg-light-surface-container">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">share</span>
+            <span data-design-text-token="label-sm">Share Docs</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Request & Response Area (9 cols) -->
+      <main class="lg:col-span-9 flex flex-col bg-light-surface">
+
+        <!-- Open Request Tabs Strip (EchoAPI Multi-Tab) + Environment Selector -->
+        <div class="flex items-center justify-between gap-gutter-md px-gutter-md pt-gutter-sm border-b border-light-outline-variant bg-light-surface-container-low">
+          <div class="flex items-center gap-gutter-xs overflow-x-auto">
+            <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-t bg-light-surface border-t border-x border-light-outline-variant text-light-on-surface">
+              <span class="font-mono text-mono-sm font-bold text-light-primary">POST</span>
+              <span data-design-text-token="label-md" class="font-body text-label-md">Dispatch Event</span>
+              <span class="material-symbols-outlined text-[14px] text-light-on-surface-variant" aria-hidden="true">close</span>
+            </div>
+            <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-t text-light-on-surface-variant hover:bg-light-surface cursor-pointer">
+              <span class="font-mono text-mono-sm font-bold text-light-secondary">POST</span>
+              <span data-design-text-token="label-md" class="font-body text-label-md">Issue Access Token</span>
+            </div>
+            <button type="button" aria-label="Open new request tab" class="inline-flex items-center justify-center w-7 h-7 rounded text-light-on-surface-variant hover:bg-light-surface">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+            </button>
+          </div>
+
+          <!-- Environment Selector (moved to top-right of tabs strip per reference) -->
+          <div class="flex items-center gap-gutter-xs pb-gutter-xs shrink-0">
+            <a href="../settings/Settings.html" title="Manage Environments" aria-label="Manage Environments" class="inline-flex items-center justify-center w-7 h-7 rounded bg-light-surface text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">settings</span>
+            </a>
+            <div class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded bg-light-surface border border-light-outline-variant">
+              <span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-light-secondary-container text-light-on-secondary-container font-mono text-mono-sm font-bold">P</span>
+              <label class="sr-only" for="echo-env-select">Environment</label>
+              <select id="echo-env-select" class="bg-transparent border-0 py-0.5 pl-0 pr-6 text-light-on-surface font-body text-label-md focus:ring-0">
+                <option value="prod" selected>Prod US-East</option>
+                <option value="stg">STG EU-West</option>
+                <option value="local">Localhost</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- EchoAPI Request Target Bar -->
+        <section aria-label="Request target bar" class="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div class="flex flex-1 items-center gap-gutter-sm min-w-[400px]">
+            <label class="sr-only" for="echo-method">HTTP Method</label>
+            <select id="echo-method" class="px-gutter-md py-gutter-sm rounded bg-light-surface-container-low text-light-primary font-mono text-mono-md font-bold border border-light-outline-variant focus:border-light-secondary focus:ring-1 focus:ring-light-secondary">
+              <option value="POST" selected>POST</option>
+              <option value="GET">GET</option>
+              <option value="PUT">PUT</option>
+              <option value="DELETE">DELETE</option>
+            </select>
+
+            <!-- Composite URL Input with Selectable Env Base URL Tag -->
+            <div class="flex-1 flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded bg-light-surface border border-light-outline-variant focus-within:border-light-secondary focus-within:ring-1 focus-within:ring-light-secondary">
+              <label class="sr-only" for="echo-base-url">Environment Base URL</label>
+              <select id="echo-base-url" aria-label="Environment Base URL" class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm border border-light-outline-variant focus:border-light-secondary focus:ring-0 shrink-0">
+                <option value="https://api.pulsebench.dev" selected>https://api.pulsebench.dev</option>
+                <option value="https://hooks.pulsebench.dev">https://hooks.pulsebench.dev</option>
+                <option value="https://auth.pulsebench.dev">https://auth.pulsebench.dev</option>
+              </select>
+
+              <label class="sr-only" for="echo-url">Request Path</label>
+              <input id="echo-url" type="text" value="/v1/webhooks/dispatch" class="flex-1 min-w-0 bg-transparent border-0 p-0 text-light-on-surface font-mono text-mono-md focus:ring-0">
+
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">http/1.1</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-gutter-xs">
+            <!-- COMPONENT: button-primary -->
+            <button id="btn-echo-send" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary font-body text-label-lg border border-light-primary hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>
+              <span data-design-text-token="label-lg">Send</span>
+            </button>
+
+            <!-- COMPONENT: button-secondary -->
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-surface text-light-on-surface font-body text-label-lg border border-light-outline-variant hover:bg-light-surface-container-low">
+              <span data-design-text-token="label-lg">Save</span>
+            </button>
+
+            <!-- Single-Endpoint Load Test Shortcut (EchoAPI signature feature) -->
+            <a href="../load-test-runner/LoadTestRunner.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-secondary text-light-on-secondary font-body text-label-lg border border-light-secondary hover:opacity-90">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">speed</span>
+              <span data-design-text-token="label-lg">Load Test</span>
+            </a>
+          </div>
+        </section>
+
+        <!-- Upper Section: Request Config Tabs & Editor -->
+        <section aria-label="Request configuration" class="flex flex-col border-b border-light-outline-variant">
+          <div class="px-gutter-lg pt-gutter-sm border-b border-light-outline-variant bg-light-surface-container-low">
+            <div role="tablist" aria-label="EchoAPI request tabs" class="flex items-center gap-gutter-lg overflow-x-auto">
+              <button role="tab" id="etab-params" aria-selected="false" aria-controls="epanel-params" tabindex="-1" class="echo-req-tab pb-gutter-sm border-b-2 border-transparent text-light-on-surface-variant hover:text-light-on-surface font-body text-label-md">
+                <span data-design-text-token="label-md">Params</span>
+              </button>
+              <button role="tab" id="etab-headers" aria-selected="true" aria-controls="epanel-headers" tabindex="0" class="echo-req-tab pb-gutter-sm border-b-2 border-light-primary text-light-on-surface font-body text-label-md inline-flex items-center gap-gutter-xs">
+                <span data-design-text-token="label-md">Headers</span>
+                <span class="font-mono text-mono-sm text-light-primary">(4)</span>
+              </button>
+              <button role="tab" id="etab-body" aria-selected="false" aria-controls="epanel-body" tabindex="-1" class="echo-req-tab pb-gutter-sm border-b-2 border-transparent text-light-on-surface-variant hover:text-light-on-surface font-body text-label-md inline-flex items-center gap-gutter-xs">
+                <span data-design-text-token="label-md">Body</span>
+                <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+              </button>
+              <button role="tab" id="etab-auth" aria-selected="false" aria-controls="epanel-auth" tabindex="-1" class="echo-req-tab pb-gutter-sm border-b-2 border-transparent text-light-on-surface-variant hover:text-light-on-surface font-body text-label-md">
+                <span data-design-text-token="label-md">Auth</span>
+              </button>
+              <button role="tab" id="etab-pre" aria-selected="false" aria-controls="epanel-pre" tabindex="-1" class="echo-req-tab pb-gutter-sm border-b-2 border-transparent text-light-on-surface-variant hover:text-light-on-surface font-body text-label-md">
+                <span data-design-text-token="label-md">Pre-request</span>
+              </button>
+              <button role="tab" id="etab-post" aria-selected="false" aria-controls="epanel-post" tabindex="-1" class="echo-req-tab pb-gutter-sm border-b-2 border-transparent text-light-on-surface-variant hover:text-light-on-surface font-body text-label-md">
+                <span data-design-text-token="label-md">Post-response</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="p-gutter-lg">
+            <!-- Headers Panel -->
+            <div role="tabpanel" id="epanel-headers" aria-labelledby="etab-headers" class="echo-req-panel">
+              <div data-component-id="table-selectable" data-component-type="table" data-component-variant="selectable" class="w-full overflow-x-auto rounded border border-light-outline-variant bg-light-surface">
+                <table class="w-full text-left border-collapse">
+                  <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+                    <tr>
+                      <th scope="col" class="w-10 px-gutter-md py-gutter-xs"><input type="checkbox" checked aria-label="Select all headers" class="rounded-sm border-light-outline text-light-primary"></th>
+                      <th scope="col" class="px-gutter-md py-gutter-xs font-body text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Header Name</span></th>
+                      <th scope="col" class="px-gutter-md py-gutter-xs font-body text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Value</span></th>
+                      <th scope="col" class="px-gutter-md py-gutter-xs font-body text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Description</span></th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-light-outline-variant font-mono text-mono-sm">
+                    <tr>
+                      <td class="px-gutter-md py-gutter-xs"><input type="checkbox" checked aria-label="Enable Content-Type" class="rounded-sm border-light-outline text-light-primary"></td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">Content-Type</td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">application/json</td>
+                      <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface-variant">JSON payload media type</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-xs"><input type="checkbox" checked aria-label="Enable Authorization" class="rounded-sm border-light-outline text-light-primary"></td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">Authorization</td>
+                      <td class="px-gutter-md py-gutter-xs text-light-secondary">Bearer {{PB_API_TOKEN}}</td>
+                      <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface-variant">Workspace bearer token</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-xs"><input type="checkbox" checked aria-label="Enable X-Idempotency-Key" class="rounded-sm border-light-outline text-light-primary"></td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">X-Idempotency-Key</td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">evt_01J9X4K82Q9M</td>
+                      <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface-variant">Prevents duplicate dispatch</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-xs"><input type="checkbox" checked aria-label="Enable X-Trace-Sample" class="rounded-sm border-light-outline text-light-primary"></td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">X-Trace-Sample</td>
+                      <td class="px-gutter-md py-gutter-xs text-light-on-surface">1.0</td>
+                      <td class="px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface-variant">Full OpenTelemetry trace</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Body Panel -->
+            <div role="tabpanel" id="epanel-body" aria-labelledby="etab-body" hidden class="echo-req-panel">
+              <textarea aria-label="JSON Request Body" rows="7" class="w-full p-gutter-md rounded bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm border border-light-outline-variant focus:border-light-secondary focus:ring-1 focus:ring-light-secondary">{
+  &#34;event&#34;: &#34;invoice.paid&#34;,
+  &#34;webhook_id&#34;: &#34;wh_92f8a1c0&#34;,
+  &#34;attempt&#34;: 1,
+  &#34;data&#34;: { &#34;invoice_id&#34;: &#34;inv_2026_8841&#34;, &#34;amount_cents&#34;: 14900, &#34;currency&#34;: &#34;USD&#34; }
+}</textarea>
+            </div>
+
+            <!-- Params Panel -->
+            <div role="tabpanel" id="epanel-params" aria-labelledby="etab-params" hidden class="echo-req-panel">
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">No query parameters configured. Add <code class="font-mono text-mono-sm text-light-on-surface">dry_run=true</code> to test payload validation.</p>
+            </div>
+
+            <!-- Auth Panel -->
+            <div role="tabpanel" id="epanel-auth" aria-labelledby="etab-auth" hidden class="echo-req-panel">
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Inheriting <span class="font-mono text-mono-sm text-light-secondary">Bearer {{PB_API_TOKEN}}</span> from Prod US-East environment.</p>
+            </div>
+
+            <!-- Pre-request Panel -->
+            <div role="tabpanel" id="epanel-pre" aria-labelledby="etab-pre" hidden class="echo-req-panel">
+              <pre class="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface">pm.environment.set(&#34;timestamp&#34;, Date.now());</pre>
+            </div>
+
+            <!-- Post-response Panel -->
+            <div role="tabpanel" id="epanel-post" aria-labelledby="etab-post" hidden class="echo-req-panel">
+              <pre class="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface">pm.test(&#34;Status is 200&#34;, () =&gt; pm.response.to.have.status(200));</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- Lower Section: Full-width Response Window -->
+        <section aria-label="Response window" class="flex-1 flex flex-col bg-light-surface">
+          <div class="px-gutter-lg py-gutter-sm border-b border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-lg">
+              <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface">Response</span>
+              <div class="flex items-center gap-gutter-sm">
+                <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="inline-flex items-center px-gutter-sm py-0.5 rounded-sm bg-success-container text-on-success-container font-mono text-label-sm">200 OK</span>
+                <span id="echo-resp-time" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">42.8 ms</span>
+                <span class="text-light-outline" aria-hidden="true">·</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">2.41 KB</span>
+              </div>
+            </div>
+
+            <div class="inline-flex items-center gap-gutter-xs p-0.5 rounded bg-light-surface border border-light-outline-variant">
+              <span class="px-gutter-sm py-0.5 rounded-sm bg-light-surface-container text-light-on-surface font-body text-label-sm">Pretty</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm text-light-on-surface-variant font-body text-label-sm">Raw</span>
+              <span class="px-gutter-sm py-0.5 rounded-sm text-light-on-surface-variant font-body text-label-sm">Preview</span>
+            </div>
+          </div>
+
+          <div class="p-gutter-lg flex-1 flex flex-col">
+            <pre class="flex-1 p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface overflow-x-auto leading-relaxed">{
+  &#34;delivery_id&#34;: &#34;dlv_01J9X5M2A7K1&#34;,
+  &#34;status&#34;: &#34;queued&#34;,
+  &#34;webhook_id&#34;: &#34;wh_92f8a1c0&#34;,
+  &#34;endpoint&#34;: &#34;https://hooks.acme.io/billing&#34;,
+  &#34;queued_at&#34;: &#34;2026-12-28T03:51:12.084Z&#34;,
+  &#34;signature_alg&#34;: &#34;hmac-sha256&#34;,
+  &#34;retry_policy&#34;: {
+    &#34;max_attempts&#34;: 5,
+    &#34;backoff&#34;: &#34;exponential&#34;
+  }
+}</pre>
+          </div>
+        </section>
+
+      </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const echoTabs = document.querySelectorAll('.echo-req-tab');
+    const echoPanels = document.querySelectorAll('.echo-req-panel');
+    echoTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        echoTabs.forEach(t => {
+          t.setAttribute('aria-selected', 'false');
+          t.classList.remove('border-light-primary', 'text-light-on-surface');
+          t.classList.add('border-transparent', 'text-light-on-surface-variant');
+        });
+        echoPanels.forEach(p => p.setAttribute('hidden', ''));
+        tab.setAttribute('aria-selected', 'true');
+        tab.classList.add('border-light-primary', 'text-light-on-surface');
+        tab.classList.remove('border-transparent', 'text-light-on-surface-variant');
+        document.getElementById(tab.getAttribute('aria-controls')).removeAttribute('hidden');
+      });
+    });
+
+    const ENV_BASE_URLS = {
+      prod: [
+        'https://api.pulsebench.dev',
+        'https://hooks.pulsebench.dev',
+        'https://auth.pulsebench.dev'
+      ],
+      stg: [
+        'https://stg-api.pulsebench.dev',
+        'https://stg-hooks.pulsebench.dev'
+      ],
+      local: [
+        'http://localhost:3333'
+      ]
+    };
+
+    const envSelect = document.getElementById('echo-env-select');
+    const baseUrlSelect = document.getElementById('echo-base-url');
+    envSelect.addEventListener('change', () => {
+      const urls = ENV_BASE_URLS[envSelect.value] || [];
+      baseUrlSelect.innerHTML = '';
+      urls.forEach(u => {
+        const opt = document.createElement('option');
+        opt.value = u;
+        opt.textContent = u;
+        baseUrlSelect.appendChild(opt);
+      });
+    });
+
+    document.querySelectorAll('.sidebar-api-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const [method, url] = item.dataset.endpoint.split('|');
+        document.getElementById('echo-method').value = method;
+        document.getElementById('echo-url').value = url.replace(/^https?:\/\/[^/]+/, '');
+      });
+    });
+
+    document.getElementById('btn-echo-send').addEventListener('click', () => {
+      const ms = (34 + Math.random() * 16).toFixed(1);
+      document.getElementById('echo-resp-time').textContent = ms + ' ms';
+    });
+  </script>
+
+
+</body></html>

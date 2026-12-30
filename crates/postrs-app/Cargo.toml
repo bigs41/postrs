@@ -1,0 +1,35 @@
+[package]
+name = "postrs-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pulsebench-gui"
+path = "src/main.rs"
+
+[dependencies]
+postrs-core.workspace = true
+postrs-store.workspace = true
+postrs-http.workspace = true
+postrs-script.workspace = true
+postrs-auth.workspace = true
+postrs-formats.workspace = true
+postrs-docs.workspace = true
+postrs-testing.workspace = true
+postrs-load.workspace = true
+postrs-monitor.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+iced.workspace = true
+iced_fonts.workspace = true
+tokio-util.workspace = true
+rfd.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dirs.workspace = true
+chrono.workspace = true

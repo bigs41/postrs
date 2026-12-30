@@ -1,0 +1,69 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/postrs-core",
+    "crates/postrs-store",
+    "crates/postrs-http",
+    "crates/postrs-auth",
+    "crates/postrs-script",
+    "crates/postrs-formats",
+    "crates/postrs-docs",
+    "crates/postrs-testing",
+    "crates/postrs-load",
+    "crates/postrs-monitor",
+    "crates/postrs-app",
+    "crates/postrs-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["postrs"]
+publish = false
+
+[workspace.dependencies]
+postrs-core = { path = "crates/postrs-core" }
+postrs-store = { path = "crates/postrs-store" }
+postrs-http = { path = "crates/postrs-http" }
+postrs-auth = { path = "crates/postrs-auth" }
+postrs-script = { path = "crates/postrs-script" }
+postrs-formats = { path = "crates/postrs-formats" }
+postrs-docs = { path = "crates/postrs-docs" }
+postrs-testing = { path = "crates/postrs-testing" }
+postrs-load = { path = "crates/postrs-load" }
+postrs-monitor = { path = "crates/postrs-monitor" }
+
+rustman-engine = { git = "https://github.com/rust-man-org/rustman-engine", tag = "v0.1.1" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs"] }
+tokio-util = "0.7"
+# native-tls (Schannel on Windows) avoids building `ring` for HTTPS; JWT still uses ring via jsonwebtoken
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "gzip", "native-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+dirs = "6"
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+quick-xml = { version = "0.37", features = ["serialize", "serde"] }
+jsonschema = "0.26"
+similar = "2"
+jsonwebtoken = "9"
+moka = { version = "0.12", features = ["future"] }
+governor = "0.8"
+rand = "0.8"
+hdrhistogram = "7"
+pulldown-cmark = "0.12"
+keyring = "3"
+base64 = "0.22"
+url = "2"
+regex = "1"
+iced = { version = "0.13", features = ["tokio", "advanced", "canvas"] }
+iced_fonts = { version = "0.1", features = ["bootstrap"] }
+rfd = "0.15"
